@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PocketMic — Zero-Install Wireless Auditorium Microphone</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <main class="landing-shell">
+    <header class="landing-hero">
+      <div class="brand-mark">
+        <div class="brand-icon">P</div>
+        <span style="font-size: 1.25rem;">PocketMic</span>
+      </div>
+      <h1>Every Phone in the Room,<br />One Stage Microphone.</h1>
+      <p>
+        Zero-install wireless auditorium audio over WebRTC. Audience members scan a QR code,
+        raise their hand, and speak directly through the stage laptop speakers with live Anti-Screech DSP.
+      </p>
+    </header>
+
+    <section class="landing-grid">
+      <article class="card role-card">
+        <div>
+          <span class="badge badge-cyan" style="margin-bottom: 12px;">Stage / Presenter</span>
+          <h2>Host an Event</h2>
+          <p>
+            Launch the Broadcast Console on the auditorium or classroom laptop.
+            Generate a room QR code, manage the hand-raise queue, and tune live Web Audio DSP.
+          </p>
+        </div>
+        <a href="/host.html" class="btn btn-primary btn-lg">Open Stage Console →</a>
+      </article>
+
+      <article class="card role-card">
+        <div>
+          <span class="badge badge-live" style="margin-bottom: 12px;">Audience / Mobile</span>
+          <h2>Join Room with Code</h2>
+          <p>
+            Already have a 6-character Room Code from the projector screen?
+            Enter it below to join the speaker queue from your phone or laptop.
+          </p>
+        </div>
+
+        <form id="join-code-form" style="display: flex; flex-direction: column; gap: 12px;">
+          <div>
+            <label class="field-label" for="landing-room-code">Room Code</label>
+            <input
+              id="landing-room-code"
+              class="text-input code-input"
+              type="text"
+              maxlength="6"
+              placeholder="MIC482"
+              autocomplete="off"
+              required
+            />
+          </div>
+          <button type="submit" class="btn btn-ghost btn-lg">Join as Audience →</button>
+        </form>
+      </article>
+    </section>
+
+    <section class="feature-strip">
+      <div class="feature-pill">
+        <strong>Low-Latency WebRTC P2P</strong>
+        <span>Direct peer-to-peer audio stream from audience phone to stage speakers.</span>
+      </div>
+      <div class="feature-pill">
+        <strong>Anti-Screech Web Audio DSP</strong>
+        <span>120 Hz rumble high-pass filter + dynamic compressor prevents PA clipping.</span>
+      </div>
+      <div class="feature-pill">
+        <strong>Strict Single-Speaker Queue</strong>
+        <span>One live mic at a time with Push-to-Talk safety and instant host override.</span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    document.getElementById('join-code-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = document.getElementById('landing-room-code').value.trim().toUpperCase();
+      if (!raw) return;
+      window.location.href = `/audience.html?room=${encodeURIComponent(raw)}`;
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,853 @@
+(() => {
+  'use strict';
+
+  const ICE_SERVERS = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ];
+
+  // DOM References
+  const socketStatusBadge = document.getElementById('socket-status-badge');
+  const audioStatusBadge = document.getElementById('audio-status-badge');
+  const audioUnlockBanner = document.getElementById('audio-unlock-banner');
+  const initAudioBtn = document.getElementById('init-audio-btn');
+  const newRoomBtn = document.getElementById('new-room-btn');
+
+  const stageLiveBadge = document.getElementById('stage-live-badge');
+  const speakerPttBadge = document.getElementById('speaker-ptt-badge');
+  const activeSpeakerNameEl = document.getElementById('active-speaker-name');
+  const activeSpeakerTopicEl = document.getElementById('active-speaker-topic');
+  const cutMicBtn = document.getElementById('cut-mic-btn');
+
+  const canvas = document.getElementById('audio-visualizer');
+  const canvasCtx = canvas.getContext('2d');
+  const remoteAudioEl = document.getElementById('remote-audio');
+
+  const masterVolumeSlider = document.getElementById('master-volume');
+  const volumePercentEl = document.getElementById('volume-percent');
+  const gainNodeReadoutEl = document.getElementById('gain-node-readout');
+  const muteToggleBtn = document.getElementById('mute-toggle-btn');
+  const dspToggleBtn = document.getElementById('dsp-toggle-btn');
+  const dspStatusLabel = document.getElementById('dsp-status-label');
+  const nodeHpfEl = document.getElementById('node-hpf');
+  const nodeLpfEl = document.getElementById('node-lpf');
+  const nodeCompEl = document.getElementById('node-comp');
+  const nodeGateEl = document.getElementById('node-gate');
+  const gateThresholdSlider = document.getElementById('gate-threshold');
+  const gateThresholdValueEl = document.getElementById('gate-threshold-value');
+  const gateStatePillEl = document.getElementById('gate-state-pill');
+
+  const statRttEl = document.getElementById('stat-rtt');
+  const statBitrateEl = document.getElementById('stat-bitrate');
+  const statLostEl = document.getElementById('stat-lost');
+  const statIceEl = document.getElementById('stat-ice');
+
+  const audienceCountBadge = document.getElementById('audience-count-badge');
+  const roomCodeDisplay = document.getElementById('room-code-display');
+  const copyCodeBtn = document.getElementById('copy-code-btn');
+  const qrImage = document.getElementById('qr-image');
+  const joinUrlInput = document.getElementById('join-url-input');
+  const copyUrlBtn = document.getElementById('copy-url-btn');
+  const baseUrlInput = document.getElementById('base-url-input');
+  const applyBaseUrlBtn = document.getElementById('apply-base-url-btn');
+
+  const queueCountBadge = document.getElementById('queue-count-badge');
+  const queueListEl = document.getElementById('queue-list');
+  const toastContainer = document.getElementById('toast-container');
+
+  // Application State
+  const socket = io();
+  let roomCode = '';
+  let customBaseUrl = window.location.origin;
+  let currentQueue = [];
+  let activeSpeaker = null;
+
+  // Web Audio DSP State
+  let audioContext = null;
+  let highPassFilter = null;
+  let lowPassFilter = null;
+  let compressor = null;
+  let inputAnalyser = null;
+  let gateGainNode = null;
+  let gainNode = null;
+  let analyser = null;
+  let sourceNode = null;
+  let masterGainValue = 1.0;
+  let gateThreshold = 0.02;
+  let lastVoiceAboveGateAt = 0;
+  let isGateOpen = true;
+  let gateTimeBuffer = null;
+  let isMuted = false;
+  let dspEnabled = true;
+
+  // WebRTC Peer State
+  let peerConnection = null;
+  let remoteStream = null;
+  let remoteDescriptionSet = false;
+  let pendingIceCandidates = [];
+  let statsTimer = null;
+  let prevStats = { bytesReceived: 0, timestamp: 0 };
+
+  function showToast(message, type = 'info') {
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    toastContainer.appendChild(toast);
+    setTimeout(() => {
+      toast.remove();
+    }, 3600);
+  }
+
+  function formatWaitTime(requestedAt) {
+    const seconds = Math.max(0, Math.floor((Date.now() - requestedAt) / 1000));
+    const mins = String(Math.floor(seconds / 60)).padStart(2, '0');
+    const secs = String(seconds % 60).padStart(2, '0');
+    return `${mins}:${secs}`;
+  }
+
+  // ========================
+  // Web Audio DSP Pipeline
+  // ========================
+  function disconnectSourceNode() {
+    if (sourceNode) {
+      try {
+        sourceNode.disconnect();
+      } catch (_e) {
+        // ignore if already disconnected
+      }
+      sourceNode = null;
+    }
+  }
+
+  function setupAudioNodes() {
+    if (!audioContext) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      audioContext = new AudioCtx();
+
+      // 180 Hz high-pass filter cuts low room boom and table rumble
+      highPassFilter = audioContext.createBiquadFilter();
+      highPassFilter.type = 'highpass';
+      highPassFilter.frequency.value = 180;
+      highPassFilter.Q.value = 0.707;
+
+      // 3600 Hz low-pass filter focuses on human speech and kills high-pitched feedback screech
+      lowPassFilter = audioContext.createBiquadFilter();
+      lowPassFilter.type = 'lowpass';
+      lowPassFilter.frequency.value = 3600;
+      lowPassFilter.Q.value = 0.707;
+
+      // Dynamics compressor suppresses sudden PA screech & clipping spikes
+      compressor = audioContext.createDynamicsCompressor();
+      compressor.threshold.value = -20;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 12;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.15;
+
+      // Pre-gate input analyser measures live RMS before the noise gate closes
+      inputAnalyser = audioContext.createAnalyser();
+      inputAnalyser.fftSize = 256;
+      gateTimeBuffer = new Float32Array(inputAnalyser.fftSize);
+
+      // Smart noise gate gain node
+      gateGainNode = audioContext.createGain();
+      gateGainNode.gain.value = 1.0;
+
+      // Master stage gain
+      gainNode = audioContext.createGain();
+      gainNode.gain.value = isMuted ? 0 : masterGainValue;
+
+      // Post-gain output analyser for 60 FPS visualizer
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.8;
+
+      // Wire fixed DSP chain:
+      // Source -> HPF (180Hz) -> LPF (3600Hz) -> Compressor -> InputAnalyser -> GateGain -> MasterGain -> Analyser -> Destination
+      highPassFilter.connect(lowPassFilter);
+      lowPassFilter.connect(compressor);
+      compressor.connect(inputAnalyser);
+      inputAnalyser.connect(gateGainNode);
+      gateGainNode.connect(gainNode);
+      gainNode.connect(analyser);
+      analyser.connect(audioContext.destination);
+    }
+  }
+
+  async function unlockStageAudio() {
+    try {
+      setupAudioNodes();
+      if (audioContext.state === 'suspended') {
+        await audioContext.resume();
+      }
+      updateAudioStatusUI();
+      if (remoteStream && !sourceNode) {
+        attachStreamToDsp(remoteStream);
+      }
+    } catch (err) {
+      console.error('Failed to unlock AudioContext:', err);
+      showToast('Could not initialize stage audio. Click Initialize Stage Audio again.', 'error');
+    }
+  }
+
+  function updateAudioStatusUI() {
+    const unlocked = audioContext && audioContext.state === 'running';
+    if (unlocked) {
+      audioUnlockBanner.classList.add('hidden');
+      audioStatusBadge.textContent = 'Stage Audio Ready';
+      audioStatusBadge.className = 'badge badge-live';
+    } else {
+      audioUnlockBanner.classList.remove('hidden');
+      audioStatusBadge.textContent = 'Audio Locked';
+      audioStatusBadge.className = 'badge badge-standby';
+    }
+  }
+
+  function routeSourceThroughDsp() {
+    if (!sourceNode || !audioContext) return;
+    try {
+      sourceNode.disconnect();
+    } catch (_e) {
+      // Safe no-op if not connected
+    }
+
+    if (dspEnabled) {
+      sourceNode.connect(highPassFilter);
+    } else {
+      if (gateGainNode) {
+        gateGainNode.gain.setTargetAtTime(1, audioContext.currentTime, 0.01);
+      }
+      sourceNode.connect(gainNode);
+    }
+  }
+
+  function attachStreamToDsp(stream) {
+    setupAudioNodes();
+    disconnectSourceNode();
+
+    lastVoiceAboveGateAt = performance.now();
+    isGateOpen = true;
+    if (gateGainNode && audioContext) {
+      gateGainNode.gain.setTargetAtTime(1, audioContext.currentTime, 0.01);
+    }
+
+    sourceNode = audioContext.createMediaStreamSource(stream);
+    routeSourceThroughDsp();
+  }
+
+  function updateDspControlsUI() {
+    const pct = Math.round(masterGainValue * 100);
+    volumePercentEl.textContent = `${pct}%`;
+    gainNodeReadoutEl.textContent = isMuted ? 'MUTED' : `${pct}%`;
+
+    if (gainNode && audioContext) {
+      const targetGain = isMuted ? 0 : masterGainValue;
+      gainNode.gain.setTargetAtTime(targetGain, audioContext.currentTime, 0.015);
+    }
+
+    muteToggleBtn.textContent = isMuted ? 'Unmute Stage' : 'Mute Stage';
+    muteToggleBtn.classList.toggle('muted', isMuted);
+
+    dspToggleBtn.textContent = dspEnabled ? 'Anti-Screech DSP: ON' : 'Anti-Screech DSP: BYPASS';
+    dspToggleBtn.classList.toggle('active', dspEnabled);
+
+    dspStatusLabel.textContent = dspEnabled ? 'Anti-Screech Active' : 'DSP Bypassed';
+    dspStatusLabel.className = dspEnabled ? 'badge badge-live' : 'badge badge-standby';
+
+    nodeHpfEl.classList.toggle('bypassed', !dspEnabled);
+    nodeLpfEl.classList.toggle('bypassed', !dspEnabled);
+    nodeCompEl.classList.toggle('bypassed', !dspEnabled);
+    nodeGateEl.classList.toggle('bypassed', !dspEnabled);
+    gateThresholdValueEl.textContent = gateThreshold.toFixed(3);
+  }
+
+  function updateNoiseGate() {
+    if (!audioContext || !inputAnalyser || !gateGainNode || !gateTimeBuffer) return;
+
+    const nowAudio = audioContext.currentTime;
+    if (!dspEnabled || !activeSpeaker || gateThreshold <= 0) {
+      if (!isGateOpen) {
+        isGateOpen = true;
+      }
+      gateGainNode.gain.setTargetAtTime(1, nowAudio, 0.0035);
+      gateStatePillEl.textContent = dspEnabled ? 'OPEN' : 'BYPASS';
+      gateStatePillEl.style.color = dspEnabled ? '#34d399' : '#94a3b8';
+      return;
+    }
+
+    inputAnalyser.getFloatTimeDomainData(gateTimeBuffer);
+    let sumSq = 0;
+    for (let i = 0; i < gateTimeBuffer.length; i += 1) {
+      const sample = gateTimeBuffer[i];
+      sumSq += sample * sample;
+    }
+    const rms = Math.sqrt(sumSq / gateTimeBuffer.length);
+    const nowMs = performance.now();
+
+    if (rms >= gateThreshold) {
+      lastVoiceAboveGateAt = nowMs;
+      if (!isGateOpen) {
+        isGateOpen = true;
+      }
+      // 10ms smooth attack (~3 * 0.0035s time constant)
+      gateGainNode.gain.setTargetAtTime(1, nowAudio, 0.0035);
+      gateStatePillEl.textContent = 'OPEN';
+      gateStatePillEl.style.color = '#34d399';
+    } else if (nowMs - lastVoiceAboveGateAt > 120) {
+      if (isGateOpen) {
+        isGateOpen = false;
+      }
+      // Smoothly ramp gate down to 0 after >120ms below threshold to suppress echo tails
+      gateGainNode.gain.setTargetAtTime(0, nowAudio, 0.025);
+      gateStatePillEl.textContent = 'GATED';
+      gateStatePillEl.style.color = '#f59e0b';
+    }
+  }
+
+  // ========================
+  // 60 FPS Canvas Visualizer
+  // ========================
+  function resizeCanvas() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(300, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(150, Math.floor(rect.height * dpr));
+  }
+
+  function drawVisualizer() {
+    requestAnimationFrame(drawVisualizer);
+    updateNoiseGate();
+
+    const width = canvas.width;
+    const height = canvas.height;
+    canvasCtx.clearRect(0, 0, width, height);
+
+    // Subtle background grid lines
+    canvasCtx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+    canvasCtx.lineWidth = 1;
+    for (let y = 0.25; y < 1; y += 0.25) {
+      canvasCtx.beginPath();
+      canvasCtx.moveTo(0, height * y);
+      canvasCtx.lineTo(width, height * y);
+      canvasCtx.stroke();
+    }
+
+    if (!analyser || !activeSpeaker) {
+      // Baseline idle waveform
+      canvasCtx.strokeStyle = 'rgba(34, 211, 238, 0.28)';
+      canvasCtx.lineWidth = 2;
+      canvasCtx.beginPath();
+      canvasCtx.moveTo(0, height / 2);
+      canvasCtx.lineTo(width, height / 2);
+      canvasCtx.stroke();
+      return;
+    }
+
+    const bufferLength = analyser.frequencyBinCount;
+    const freqData = new Uint8Array(bufferLength);
+    const timeData = new Uint8Array(bufferLength);
+    analyser.getByteFrequencyData(freqData);
+    analyser.getByteTimeDomainData(timeData);
+
+    // Frequency Spectrum Bars
+    const barCount = Math.min(48, bufferLength);
+    const barWidth = width / barCount;
+    for (let i = 0; i < barCount; i += 1) {
+      const value = freqData[i] / 255;
+      const barHeight = value * (height * 0.78);
+      const x = i * barWidth + 2;
+      const y = height - barHeight;
+
+      const grad = canvasCtx.createLinearGradient(0, y, 0, height);
+      grad.addColorStop(0, 'rgba(34, 211, 238, 0.85)');
+      grad.addColorStop(1, 'rgba(59, 130, 246, 0.18)');
+      canvasCtx.fillStyle = grad;
+      canvasCtx.fillRect(x, y, Math.max(2, barWidth - 4), barHeight);
+    }
+
+    // Time-domain Waveform Overlay
+    canvasCtx.lineWidth = 2.2;
+    canvasCtx.strokeStyle = activeSpeaker.isTalking ? '#34d399' : '#f59e0b';
+    canvasCtx.beginPath();
+    const sliceWidth = width / bufferLength;
+    let x = 0;
+    for (let i = 0; i < bufferLength; i += 1) {
+      const v = timeData[i] / 128.0;
+      const y = (v * height) / 2;
+      if (i === 0) {
+        canvasCtx.moveTo(x, y);
+      } else {
+        canvasCtx.lineTo(x, y);
+      }
+      x += sliceWidth;
+    }
+    canvasCtx.stroke();
+  }
+
+  // ========================
+  // WebRTC Receiver & Telemetry
+  // ========================
+  function resetTelemetryUI() {
+    statRttEl.textContent = '-- ms';
+    statBitrateEl.textContent = '-- kbps';
+    statLostEl.textContent = '0';
+    statIceEl.textContent = 'idle';
+  }
+
+  function teardownPeer() {
+    if (statsTimer) {
+      clearInterval(statsTimer);
+      statsTimer = null;
+    }
+    prevStats = { bytesReceived: 0, timestamp: 0 };
+
+    disconnectSourceNode();
+
+    if (remoteStream) {
+      remoteStream.getTracks().forEach((track) => track.stop());
+      remoteStream = null;
+    }
+
+    remoteAudioEl.muted = true;
+    remoteAudioEl.volume = 0;
+    remoteAudioEl.srcObject = null;
+
+    if (peerConnection) {
+      peerConnection.onicecandidate = null;
+      peerConnection.ontrack = null;
+      peerConnection.oniceconnectionstatechange = null;
+      try {
+        peerConnection.close();
+      } catch (_e) {
+        // ignore
+      }
+      peerConnection = null;
+    }
+
+    remoteDescriptionSet = false;
+    pendingIceCandidates = [];
+    resetTelemetryUI();
+  }
+
+  function startTelemetryPolling() {
+    if (statsTimer) clearInterval(statsTimer);
+
+    statsTimer = setInterval(async () => {
+      if (!peerConnection) return;
+      statIceEl.textContent = peerConnection.iceConnectionState || 'unknown';
+
+      try {
+        const stats = await peerConnection.getStats();
+        let rttMs = null;
+        let bitrateKbps = null;
+        let packetsLost = 0;
+
+        stats.forEach((report) => {
+          if (report.type === 'inbound-rtp' && report.kind === 'audio') {
+            packetsLost = report.packetsLost || 0;
+            if (prevStats.timestamp > 0 && report.timestamp > prevStats.timestamp) {
+              const deltaBytes = (report.bytesReceived || 0) - prevStats.bytesReceived;
+              const deltaMs = report.timestamp - prevStats.timestamp;
+              if (deltaBytes >= 0 && deltaMs > 0) {
+                bitrateKbps = Math.round((deltaBytes * 8) / deltaMs);
+              }
+            }
+            prevStats = {
+              bytesReceived: report.bytesReceived || 0,
+              timestamp: report.timestamp || 0,
+            };
+          }
+
+          if (
+            report.type === 'candidate-pair' &&
+            (report.state === 'succeeded' || report.nominated) &&
+            typeof report.currentRoundTripTime === 'number'
+          ) {
+            rttMs = Math.round(report.currentRoundTripTime * 1000);
+          }
+
+          if (
+            rttMs === null &&
+            report.type === 'remote-inbound-rtp' &&
+            typeof report.roundTripTime === 'number'
+          ) {
+            rttMs = Math.round(report.roundTripTime * 1000);
+          }
+        });
+
+        if (rttMs !== null) statRttEl.textContent = `${rttMs} ms`;
+        if (bitrateKbps !== null) statBitrateEl.textContent = `${bitrateKbps} kbps`;
+        statLostEl.textContent = String(packetsLost);
+      } catch (err) {
+        console.warn('Stats polling error:', err);
+      }
+    }, 1000);
+  }
+
+  async function handleWebRtcOffer(fromSocketId, offer) {
+    try {
+      teardownPeer();
+      await unlockStageAudio();
+
+      peerConnection = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+
+      peerConnection.onicecandidate = (event) => {
+        if (event.candidate) {
+          socket.emit('webrtc-ice-candidate', {
+            roomCode,
+            targetSocketId: fromSocketId,
+            candidate: event.candidate,
+          });
+        }
+      };
+
+      peerConnection.oniceconnectionstatechange = () => {
+        if (!peerConnection) return;
+        const state = peerConnection.iceConnectionState;
+        statIceEl.textContent = state;
+        if (state === 'failed') {
+          showToast('WebRTC ICE connection failed. Ask speaker to re-approve or check network.', 'error');
+        }
+      };
+
+      peerConnection.ontrack = (event) => {
+        remoteStream = event.streams[0] || new MediaStream([event.track]);
+
+        // Critical Chrome workaround: attach stream to hidden muted <audio> with volume=0
+        // so Chrome pumps WebRTC audio frames into MediaStreamAudioSourceNode without double playback.
+        remoteAudioEl.muted = true;
+        remoteAudioEl.volume = 0;
+        remoteAudioEl.autoplay = true;
+        remoteAudioEl.srcObject = remoteStream;
+        remoteAudioEl.play().catch((err) => {
+          console.warn('Hidden remote audio play notice:', err);
+        });
+
+        attachStreamToDsp(remoteStream);
+      };
+
+      await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+      remoteDescriptionSet = true;
+
+      for (const candidate of pendingIceCandidates) {
+        await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+      }
+      pendingIceCandidates = [];
+
+      const answer = await peerConnection.createAnswer();
+      await peerConnection.setLocalDescription(answer);
+
+      socket.emit('webrtc-answer', {
+        roomCode,
+        targetSocketId: fromSocketId,
+        answer,
+      });
+
+      startTelemetryPolling();
+    } catch (err) {
+      console.error('WebRTC offer handling error:', err);
+      showToast('Failed to establish audio connection with speaker.', 'error');
+    }
+  }
+
+  // ========================
+  // QR Code & Room Helpers
+  // ========================
+  async function updateQrAndLink() {
+    if (!roomCode) return;
+    const cleanBase = customBaseUrl.replace(/\/+$/, '');
+    const joinUrl = `${cleanBase}/audience.html?room=${encodeURIComponent(roomCode)}`;
+    joinUrlInput.value = joinUrl;
+
+    try {
+      const res = await fetch(`/api/qr?url=${encodeURIComponent(joinUrl)}`);
+      if (!res.ok) throw new Error('QR API returned error');
+      const data = await res.json();
+      qrImage.src = data.dataUrl;
+    } catch (err) {
+      console.error('Failed to load QR code:', err);
+      showToast('Could not generate QR code.', 'error');
+    }
+  }
+
+  async function copyToClipboard(text, label) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`${label} copied to clipboard.`, 'success');
+    } catch (_err) {
+      showToast(`Unable to copy ${label.toLowerCase()}.`, 'warn');
+    }
+  }
+
+  // ========================
+  // Stage & Queue Rendering
+  // ========================
+  function renderActiveSpeakerUI() {
+    if (!activeSpeaker) {
+      stageLiveBadge.textContent = 'No Active Speaker';
+      stageLiveBadge.className = 'badge badge-idle';
+      speakerPttBadge.textContent = 'Standby';
+      speakerPttBadge.className = 'badge badge-idle';
+      activeSpeakerNameEl.textContent = 'Waiting for Speaker';
+      activeSpeakerTopicEl.textContent = 'Approve a hand-raise from the queue to open the wireless mic.';
+      cutMicBtn.disabled = true;
+      return;
+    }
+
+    stageLiveBadge.textContent = 'Speaker On Air';
+    stageLiveBadge.className = 'badge badge-live';
+    activeSpeakerNameEl.textContent = activeSpeaker.name;
+    activeSpeakerTopicEl.textContent = activeSpeaker.topic || 'Live question';
+    cutMicBtn.disabled = false;
+
+    if (activeSpeaker.isTalking) {
+      speakerPttBadge.innerHTML = '<span class="pulse-dot"></span> LIVE - SPEAKING';
+      speakerPttBadge.className = 'badge badge-live';
+    } else {
+      speakerPttBadge.textContent = 'STANDBY - PTT RELEASED';
+      speakerPttBadge.className = 'badge badge-standby';
+    }
+  }
+
+  function renderQueue() {
+    queueCountBadge.textContent = `${currentQueue.length} Waiting`;
+    queueCountBadge.className = currentQueue.length > 0 ? 'badge badge-cyan' : 'badge badge-idle';
+    queueListEl.innerHTML = '';
+
+    if (currentQueue.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'queue-empty';
+      empty.textContent = 'No raised hands yet. Audience members who scan the QR code will appear here.';
+      queueListEl.appendChild(empty);
+      return;
+    }
+
+    currentQueue.forEach((item, index) => {
+      const card = document.createElement('div');
+      card.className = 'queue-item';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'queue-item-top';
+
+      const info = document.createElement('div');
+      const nameEl = document.createElement('div');
+      nameEl.className = 'queue-item-name';
+      nameEl.textContent = `${index + 1}. ${item.name}`;
+
+      const topicEl = document.createElement('div');
+      topicEl.className = 'queue-item-topic';
+      topicEl.textContent = item.topic || 'General question';
+
+      info.appendChild(nameEl);
+      info.appendChild(topicEl);
+
+      const timeEl = document.createElement('span');
+      timeEl.className = 'queue-item-time';
+      timeEl.dataset.requestedAt = String(item.requestedAt);
+      timeEl.textContent = formatWaitTime(item.requestedAt);
+
+      topRow.appendChild(info);
+      topRow.appendChild(timeEl);
+
+      const actions = document.createElement('div');
+      actions.className = 'queue-actions';
+
+      const allowBtn = document.createElement('button');
+      allowBtn.type = 'button';
+      allowBtn.className = 'btn btn-success btn-sm';
+      allowBtn.textContent = 'Allow Mic';
+      allowBtn.addEventListener('click', () => {
+        unlockStageAudio();
+        socket.emit('host-approve-speaker', { roomCode, targetSocketId: item.socketId });
+      });
+
+      const topBtn = document.createElement('button');
+      topBtn.type = 'button';
+      topBtn.className = 'btn btn-warning btn-sm';
+      topBtn.textContent = 'Move to Top';
+      topBtn.disabled = index === 0;
+      topBtn.addEventListener('click', () => {
+        socket.emit('host-prioritize-speaker', { roomCode, targetSocketId: item.socketId });
+      });
+
+      const dismissBtn = document.createElement('button');
+      dismissBtn.type = 'button';
+      dismissBtn.className = 'btn btn-danger btn-sm';
+      dismissBtn.textContent = 'Dismiss';
+      dismissBtn.addEventListener('click', () => {
+        socket.emit('host-remove-from-queue', { roomCode, targetSocketId: item.socketId });
+      });
+
+      actions.appendChild(allowBtn);
+      actions.appendChild(topBtn);
+      actions.appendChild(dismissBtn);
+
+      card.appendChild(topRow);
+      card.appendChild(actions);
+      queueListEl.appendChild(card);
+    });
+  }
+
+  // Update queue wait timers every second
+  setInterval(() => {
+    const timers = queueListEl.querySelectorAll('.queue-item-time[data-requested-at]');
+    timers.forEach((el) => {
+      const ts = Number(el.dataset.requestedAt);
+      if (ts) el.textContent = formatWaitTime(ts);
+    });
+  }, 1000);
+
+  // ========================
+  // Socket.IO Event Handlers
+  // ========================
+  socket.on('connect', () => {
+    socketStatusBadge.textContent = 'Signaling Connected';
+    socketStatusBadge.className = 'badge badge-live';
+    if (!roomCode) {
+      socket.emit('create-room');
+    }
+  });
+
+  socket.on('disconnect', () => {
+    socketStatusBadge.textContent = 'Disconnected';
+    socketStatusBadge.className = 'badge badge-danger';
+  });
+
+  socket.on('room-created', ({ roomCode: newCode }) => {
+    roomCode = newCode;
+    roomCodeDisplay.textContent = roomCode;
+    currentQueue = [];
+    activeSpeaker = null;
+    teardownPeer();
+    renderQueue();
+    renderActiveSpeakerUI();
+    updateQrAndLink();
+    showToast(`Room ${roomCode} is ready.`, 'success');
+  });
+
+  socket.on('audience-updated', ({ count }) => {
+    audienceCountBadge.textContent = `${count} Connected`;
+  });
+
+  socket.on('queue-updated', ({ queue }) => {
+    currentQueue = Array.isArray(queue) ? queue : [];
+    renderQueue();
+  });
+
+  socket.on('active-speaker-changed', ({ activeSpeaker: nextSpeaker }) => {
+    const prevId = activeSpeaker?.socketId;
+    activeSpeaker = nextSpeaker;
+
+    if (!nextSpeaker || (prevId && prevId !== nextSpeaker.socketId)) {
+      teardownPeer();
+    }
+    renderActiveSpeakerUI();
+  });
+
+  socket.on('speaker-ptt-status', ({ socketId, isTalking }) => {
+    if (activeSpeaker && activeSpeaker.socketId === socketId) {
+      activeSpeaker.isTalking = Boolean(isTalking);
+      renderActiveSpeakerUI();
+    }
+  });
+
+  socket.on('webrtc-offer', ({ fromSocketId, offer }) => {
+    handleWebRtcOffer(fromSocketId, offer);
+  });
+
+  socket.on('webrtc-ice-candidate', async ({ candidate }) => {
+    if (!candidate) return;
+    if (!peerConnection || !remoteDescriptionSet) {
+      pendingIceCandidates.push(candidate);
+      return;
+    }
+    try {
+      await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch (err) {
+      console.warn('Error adding ICE candidate on host:', err);
+    }
+  });
+
+  // ========================
+  // UI Event Listeners
+  // ========================
+  initAudioBtn.addEventListener('click', () => {
+    unlockStageAudio();
+  });
+
+  newRoomBtn.addEventListener('click', () => {
+    unlockStageAudio();
+    teardownPeer();
+    socket.emit('create-room');
+  });
+
+  cutMicBtn.addEventListener('click', () => {
+    if (!roomCode || !activeSpeaker) return;
+    socket.emit('host-revoke-speaker', { roomCode });
+    teardownPeer();
+  });
+
+  masterVolumeSlider.addEventListener('input', (e) => {
+    masterGainValue = Number(e.target.value) / 100;
+    if (isMuted && masterGainValue > 0) {
+      isMuted = false;
+    }
+    updateDspControlsUI();
+  });
+
+  muteToggleBtn.addEventListener('click', () => {
+    isMuted = !isMuted;
+    updateDspControlsUI();
+  });
+
+  dspToggleBtn.addEventListener('click', () => {
+    dspEnabled = !dspEnabled;
+    routeSourceThroughDsp();
+    updateDspControlsUI();
+    showToast(
+      dspEnabled
+        ? 'Anti-Screech DSP enabled (180Hz HPF + 3.6kHz LPF + Compressor + Echo Gate).'
+        : 'Anti-Screech DSP bypassed (Raw audio).',
+      dspEnabled ? 'success' : 'warn'
+    );
+  });
+
+  gateThresholdSlider.addEventListener('input', (e) => {
+    gateThreshold = Number(e.target.value);
+    updateDspControlsUI();
+  });
+
+  copyCodeBtn.addEventListener('click', () => {
+    if (roomCode) copyToClipboard(roomCode, 'Room code');
+  });
+
+  copyUrlBtn.addEventListener('click', () => {
+    if (joinUrlInput.value) copyToClipboard(joinUrlInput.value, 'Join URL');
+  });
+
+  applyBaseUrlBtn.addEventListener('click', () => {
+    const val = baseUrlInput.value.trim();
+    if (!val) {
+      customBaseUrl = window.location.origin;
+      updateQrAndLink();
+      showToast('Reverted QR Base URL to current origin.', 'info');
+      return;
+    }
+    try {
+      const parsed = new URL(val);
+      customBaseUrl = parsed.origin;
+      updateQrAndLink();
+      showToast('QR code updated with custom Base URL.', 'success');
+    } catch (_err) {
+      showToast('Enter a valid URL starting with https:// or http://', 'error');
+    }
+  });
+
+  window.addEventListener('resize', resizeCanvas);
+
+  // Initialize UI & 60 FPS Visualizer Loop
+  resizeCanvas();
+  updateDspControlsUI();
+  updateAudioStatusUI();
+  requestAnimationFrame(drawVisualizer);
+})();

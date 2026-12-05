@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PocketMic — Stage Broadcast Console</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="host-shell">
+    <!-- Top Navigation & Status Bar -->
+    <header class="host-topbar">
+      <a href="/" class="brand-mark">
+        <div class="brand-icon">P</div>
+        <div>
+          <div style="font-size: 1.05rem;">PocketMic</div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 500;">
+            Stage Broadcast Console
+          </div>
+        </div>
+      </a>
+
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <span id="socket-status-badge" class="badge badge-idle">Connecting...</span>
+        <span id="audio-status-badge" class="badge badge-standby">Audio Locked</span>
+        <button id="new-room-btn" class="btn btn-ghost btn-sm" type="button">New Room</button>
+      </div>
+    </header>
+
+    <!-- Critical Browser AudioContext Unlock Banner -->
+    <section id="audio-unlock-banner" class="audio-unlock-banner">
+      <div>
+        <strong style="color: #fbbf24;">Stage Audio Output is Locked by Browser</strong>
+        <p>Click to initialize the Web Audio DSP pipeline so audience voices can play through the stage speakers.</p>
+      </div>
+      <button id="init-audio-btn" class="btn btn-primary" type="button">
+        Initialize Stage Audio
+      </button>
+    </section>
+
+    <main class="host-grid">
+      <!-- Left Column: Live Stage, DSP Chain, Telemetry -->
+      <div class="host-col">
+        <!-- Live Stage / Active Speaker Card -->
+        <section class="card stage-card">
+          <div class="section-header">
+            <h2 class="section-title">Live Stage</h2>
+            <span id="stage-live-badge" class="badge badge-idle">No Active Speaker</span>
+          </div>
+
+          <div class="stage-speaker-row">
+            <div class="speaker-identity">
+              <div id="speaker-ptt-badge" class="badge badge-idle">Standby</div>
+              <h2 id="active-speaker-name">Waiting for Speaker</h2>
+              <p id="active-speaker-topic" class="speaker-topic">
+                Approve a hand-raise from the queue to open the wireless mic.
+              </p>
+            </div>
+
+            <button id="cut-mic-btn" class="btn btn-danger btn-lg" type="button" disabled>
+              Cut Mic / End Turn
+            </button>
+          </div>
+
+          <div class="visualizer-wrap">
+            <span class="visualizer-overlay">60 FPS Web Audio Spectrum + Waveform</span>
+            <canvas id="audio-visualizer"></canvas>
+          </div>
+        </section>
+
+        <!-- Web Audio DSP Controls Card -->
+        <section class="card">
+          <div class="section-header">
+            <h2 class="section-title">Web Audio DSP Pipeline</h2>
+            <span id="dsp-status-label" class="badge badge-live">Anti-Screech Active</span>
+          </div>
+
+          <div class="dsp-pipeline">
+            <span class="dsp-node">WebRTC Source</span>
+            <span>→</span>
+            <span id="node-hpf" class="dsp-node">HPF 180 Hz</span>
+            <span>→</span>
+            <span id="node-lpf" class="dsp-node">LPF 3600 Hz</span>
+            <span>→</span>
+            <span id="node-comp" class="dsp-node">Compressor</span>
+            <span>→</span>
+            <span id="node-gate" class="dsp-node">Echo Gate</span>
+            <span>→</span>
+            <span class="dsp-node">Gain (<span id="gain-node-readout">100%</span>)</span>
+            <span>→</span>
+            <span class="dsp-node">Analyser</span>
+            <span>→</span>
+            <span class="dsp-node">Stage Speakers</span>
+          </div>
+
+          <div class="dsp-controls-grid" style="margin-bottom: 14px;">
+            <div class="volume-control">
+              <div class="volume-header">
+                <label for="master-volume">Master Stage Gain (0–150%)</label>
+                <span id="volume-percent" class="mono" style="color: var(--accent-cyan); font-weight: 700;">100%</span>
+              </div>
+              <input id="master-volume" type="range" min="0" max="150" value="100" />
+            </div>
+
+            <button id="mute-toggle-btn" class="switch-btn" type="button">
+              Mute Stage
+            </button>
+
+            <button id="dsp-toggle-btn" class="switch-btn active" type="button">
+              Anti-Screech DSP: ON
+            </button>
+          </div>
+
+          <div class="volume-control">
+            <div class="volume-header">
+              <label for="gate-threshold">Echo Gate Threshold (Silence Floor Cut)</label>
+              <span class="mono" style="font-size: 0.84rem;">
+                <span id="gate-state-pill" style="color: #34d399; margin-right: 8px;">OPEN</span>
+                <span id="gate-threshold-value" style="color: var(--accent-cyan); font-weight: 700;">0.020</span>
+              </span>
+            </div>
+            <input id="gate-threshold" type="range" min="0" max="0.08" step="0.002" value="0.02" />
+          </div>
+        </section>
+
+        <!-- Live WebRTC Telemetry HUD -->
+        <section class="card">
+          <div class="section-header">
+            <h2 class="section-title">Live WebRTC Telemetry HUD</h2>
+            <span class="mono" style="font-size: 0.78rem; color: var(--text-muted);">1000ms getStats()</span>
+          </div>
+
+          <div class="telemetry-grid">
+            <div class="telemetry-tile">
+              <div class="telemetry-label">Audio RTT / Latency</div>
+              <div id="stat-rtt" class="telemetry-value">-- ms</div>
+            </div>
+            <div class="telemetry-tile">
+              <div class="telemetry-label">Audio Bitrate</div>
+              <div id="stat-bitrate" class="telemetry-value">-- kbps</div>
+            </div>
+            <div class="telemetry-tile">
+              <div class="telemetry-label">Packets Lost</div>
+              <div id="stat-lost" class="telemetry-value">0</div>
+            </div>
+            <div class="telemetry-tile">
+              <div class="telemetry-label">ICE State</div>
+              <div id="stat-ice" class="telemetry-value" style="font-size: 1rem;">idle</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Room & QR Panel, Hand-Raise Queue -->
+      <aside class="host-col">
+        <!-- Room Header & QR Panel -->
+        <section class="card">
+          <div class="section-header">
+            <h2 class="section-title">Audience Join QR</h2>
+            <span id="audience-count-badge" class="badge badge-cyan">0 Connected</span>
+          </div>
+
+          <div class="room-code-box">
+            <div>
+              <div style="font-size: 0.74rem; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.06em;">
+                Room Code
+              </div>
+              <div id="room-code-display" class="room-code-big">------</div>
+            </div>
+            <button id="copy-code-btn" class="btn btn-ghost btn-sm" type="button">Copy Code</button>
+          </div>
+
+          <div class="qr-container">
+            <div class="qr-frame">
+              <img id="qr-image" alt="Scan to join PocketMic room" />
+            </div>
+
+            <div class="join-url-row">
+              <input id="join-url-input" class="text-input" type="text" readonly />
+              <button id="copy-url-btn" class="btn btn-primary btn-sm" type="button">Copy Link</button>
+            </div>
+          </div>
+
+          <details class="base-url-details">
+            <summary>Override Base URL (for ngrok / cloudflared HTTPS tunnel)</summary>
+            <div class="base-url-controls">
+              <input
+                id="base-url-input"
+                class="text-input"
+                type="url"
+                placeholder="https://your-tunnel.trycloudflare.com"
+                style="font-size: 0.85rem; padding: 9px 12px;"
+              />
+              <button id="apply-base-url-btn" class="btn btn-ghost btn-sm" type="button">Update QR</button>
+            </div>
+          </details>
+        </section>
+
+        <!-- Interactive Hand-Raise Queue Panel -->
+        <section class="card">
+          <div class="section-header">
+            <h2 class="section-title">Hand-Raise Queue</h2>
+            <span id="queue-count-badge" class="badge badge-idle">0 Waiting</span>
+          </div>
+
+          <div id="queue-list" class="queue-list">
+            <div class="queue-empty">
+              No raised hands yet. Audience members who scan the QR code will appear here.
+            </div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Hidden muted <audio> element prevents Chrome WebRTC -> Web Audio silent pipeline bug -->
+  <audio id="remote-audio" autoplay playsinline muted class="hidden"></audio>
+  <div id="toast-container"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/host.js"></script>
+</body>
+</html>

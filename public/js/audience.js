@@ -1,0 +1,574 @@
+(() => {
+  'use strict';
+
+  const ICE_SERVERS = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ];
+
+  // DOM References
+  const roomPill = document.getElementById('room-pill');
+  const screenJoin = document.getElementById('screen-join');
+  const screenWaiting = document.getElementById('screen-waiting');
+  const screenLive = document.getElementById('screen-live');
+  const screenEnded = document.getElementById('screen-ended');
+
+  const joinForm = document.getElementById('join-form');
+  const nameInput = document.getElementById('audience-name');
+  const roomCodeInput = document.getElementById('audience-room-code');
+  const joinSubmitBtn = document.getElementById('join-submit-btn');
+
+  const displayUserNameEl = document.getElementById('display-user-name');
+  const currentSpeakerBanner = document.getElementById('current-speaker-banner');
+  const bannerSpeakerNameEl = document.getElementById('banner-speaker-name');
+
+  const raiseHandPanel = document.getElementById('raise-hand-panel');
+  const queuedPanel = document.getElementById('queued-panel');
+  const topicInput = document.getElementById('question-topic');
+  const raiseHandBtn = document.getElementById('raise-hand-btn');
+  const lowerHandBtn = document.getElementById('lower-hand-btn');
+  const queuePositionText = document.getElementById('queue-position-text');
+  const queueTotalText = document.getElementById('queue-total-text');
+
+  const micConnBadge = document.getElementById('mic-conn-badge');
+  const micErrorCard = document.getElementById('mic-error-card');
+  const micErrorMessage = document.getElementById('mic-error-message');
+  const micDebugInfo = document.getElementById('mic-debug-info');
+  const micActivatePanel = document.getElementById('mic-activate-panel');
+  const activateMicBtn = document.getElementById('activate-mic-btn');
+  const micControlsWrap = document.getElementById('mic-controls-wrap');
+
+  const modePttBtn = document.getElementById('mode-ptt-btn');
+  const modeHandsfreeBtn = document.getElementById('mode-handsfree-btn');
+  const pttRing = document.getElementById('ptt-ring');
+  const pttButton = document.getElementById('ptt-button');
+  const pttButtonLabel = document.getElementById('ptt-button-label');
+  const micModeHint = document.getElementById('mic-mode-hint');
+  const micStateText = document.getElementById('mic-state-text');
+  const micMeterFill = document.getElementById('mic-meter-fill');
+  const releaseMicBtn = document.getElementById('release-mic-btn');
+
+  const endedReasonEl = document.getElementById('ended-reason');
+  const toastContainer = document.getElementById('toast-container');
+
+  // State
+  const socket = io();
+  let roomCode = '';
+  let userName = '';
+  let micMode = 'ptt'; // 'ptt' | 'handsfree'
+  let isTalking = false;
+
+  // WebRTC & Local Mic State
+  let localStream = null;
+  let audioTrack = null;
+  let peerConnection = null;
+  let remoteDescriptionSet = false;
+  let pendingIceCandidates = [];
+
+  // Local Level Meter State (strictly visual, never routed to phone speakers)
+  let meterCtx = null;
+  let meterAnalyser = null;
+  let meterSource = null;
+  let meterRaf = null;
+
+  function showToast(message, type = 'info') {
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    toastContainer.appendChild(toast);
+    setTimeout(() => {
+      toast.remove();
+    }, 3600);
+  }
+
+  function showScreen(screenEl) {
+    [screenJoin, screenWaiting, screenLive, screenEnded].forEach((el) => {
+      el.classList.toggle('hidden', el !== screenEl);
+    });
+  }
+
+  function setQueueUI(isQueued, position = 0, total = 0) {
+    raiseHandPanel.classList.toggle('hidden', isQueued);
+    queuedPanel.classList.toggle('hidden', !isQueued);
+    if (isQueued) {
+      queuePositionText.textContent = `#${position}`;
+      queueTotalText.textContent = `You are #${position} in queue (${total} waiting)`;
+    }
+  }
+
+  function updateSpeakerBanner(speaker) {
+    if (speaker && speaker.name) {
+      bannerSpeakerNameEl.textContent = speaker.name;
+      currentSpeakerBanner.classList.remove('hidden');
+    } else {
+      currentSpeakerBanner.classList.add('hidden');
+    }
+  }
+
+  // ========================
+  // Mic Controls & Level Meter
+  // ========================
+  function setTalkingState(talking) {
+    isTalking = Boolean(talking);
+    if (audioTrack) {
+      audioTrack.enabled = isTalking;
+    }
+
+    pttButton.classList.toggle('talking', isTalking);
+    pttRing.classList.toggle('talking', isTalking);
+    micStateText.textContent = isTalking ? 'LIVE ON AIR' : 'MUTED';
+    micStateText.style.color = isTalking ? '#34d399' : '';
+
+    if (micMode === 'ptt') {
+      pttButtonLabel.textContent = isTalking ? 'SPEAKING...' : 'HOLD TO TALK';
+    } else {
+      pttButtonLabel.textContent = isTalking ? 'MIC OPEN (TAP TO MUTE)' : 'TAP TO UNMUTE';
+    }
+
+    if (roomCode) {
+      socket.emit('speaker-ptt-status', { roomCode, isTalking });
+    }
+  }
+
+  function setMicMode(nextMode) {
+    micMode = nextMode;
+    modePttBtn.classList.toggle('active', micMode === 'ptt');
+    modeHandsfreeBtn.classList.toggle('active', micMode === 'handsfree');
+
+    if (micMode === 'ptt') {
+      micModeHint.textContent = 'Hold the button while speaking. Release to mute immediately.';
+      setTalkingState(false);
+    } else {
+      micModeHint.textContent = 'Hands-Free active: your mic stays continuously open until muted or released.';
+      setTalkingState(true);
+    }
+  }
+
+  function startLocalLevelMeter(stream) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      meterCtx = new AudioCtx();
+      meterAnalyser = meterCtx.createAnalyser();
+      meterAnalyser.fftSize = 128;
+      meterSource = meterCtx.createMediaStreamSource(stream);
+      // Strictly visual metering only: NEVER connect meterAnalyser to meterCtx.destination
+      meterSource.connect(meterAnalyser);
+
+      const data = new Uint8Array(meterAnalyser.frequencyBinCount);
+      const tick = () => {
+        meterRaf = requestAnimationFrame(tick);
+        if (!meterAnalyser) return;
+        meterAnalyser.getByteFrequencyData(data);
+
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 1) {
+          sum += data[i];
+        }
+        const avg = sum / data.length;
+        const normalized = isTalking ? Math.min(1, avg / 90) : 0;
+        const pct = Math.round(normalized * 100);
+        micMeterFill.style.width = `${pct}%`;
+        pttRing.style.setProperty('--mic-level', normalized.toFixed(2));
+      };
+      tick();
+    } catch (err) {
+      console.warn('Local mic meter unavailable:', err);
+    }
+  }
+
+  function teardownMicSession() {
+    if (meterRaf) {
+      cancelAnimationFrame(meterRaf);
+      meterRaf = null;
+    }
+    if (meterSource) {
+      try {
+        meterSource.disconnect();
+      } catch (_e) {
+        // ignore
+      }
+      meterSource = null;
+    }
+    if (meterCtx) {
+      meterCtx.close().catch(() => {});
+      meterCtx = null;
+    }
+    meterAnalyser = null;
+    micMeterFill.style.width = '0%';
+    pttRing.style.setProperty('--mic-level', '0');
+
+    if (localStream) {
+      localStream.getTracks().forEach((track) => track.stop());
+      localStream = null;
+    }
+    audioTrack = null;
+
+    if (peerConnection) {
+      peerConnection.onicecandidate = null;
+      peerConnection.oniceconnectionstatechange = null;
+      try {
+        peerConnection.close();
+      } catch (_e) {
+        // ignore
+      }
+      peerConnection = null;
+    }
+
+    remoteDescriptionSet = false;
+    pendingIceCandidates = [];
+    isTalking = false;
+    pttButton.classList.remove('talking');
+    pttRing.classList.remove('talking');
+  }
+
+  // ========================
+  // WebRTC Sender Flow
+  // ========================
+  function showMicError(friendlyMessage, err) {
+    const errName = err?.name || 'Error';
+    const errMsg = err?.message || 'No error message provided';
+    micErrorCard.classList.remove('hidden');
+    micErrorMessage.textContent = `${friendlyMessage} (${errName}: ${errMsg})`;
+    micDebugInfo.textContent =
+      `window.isSecureContext=${window.isSecureContext} | ` +
+      `Boolean(navigator.mediaDevices)=${Boolean(navigator.mediaDevices)} | ` +
+      `${errName}: ${errMsg}`;
+  }
+
+  async function requestMicStreamWithFallback() {
+    const preferredConstraints = {
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        // Disable AGC so mobile mics do not boost distant stage speaker audio during pauses
+        autoGainControl: false,
+      },
+    };
+
+    try {
+      return await navigator.mediaDevices.getUserMedia(preferredConstraints);
+    } catch (err) {
+      if (err && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) {
+        console.warn(`Preferred mic constraints failed (${err.name}), retrying with { audio: true }`);
+        return await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      throw err;
+    }
+  }
+
+  async function startWebRtcPeerAndOffer() {
+    if (peerConnection) {
+      peerConnection.onicecandidate = null;
+      peerConnection.oniceconnectionstatechange = null;
+      try {
+        peerConnection.close();
+      } catch (_e) {
+        // ignore
+      }
+      peerConnection = null;
+    }
+    remoteDescriptionSet = false;
+    pendingIceCandidates = [];
+
+    peerConnection = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    peerConnection.addTrack(audioTrack, localStream);
+
+    peerConnection.onicecandidate = (event) => {
+      if (event.candidate) {
+        socket.emit('webrtc-ice-candidate', {
+          roomCode,
+          candidate: event.candidate,
+        });
+      }
+    };
+
+    peerConnection.oniceconnectionstatechange = () => {
+      if (!peerConnection) return;
+      const state = peerConnection.iceConnectionState;
+      if (state === 'connected' || state === 'completed') {
+        micConnBadge.textContent = 'Connected to Stage';
+        micConnBadge.className = 'badge badge-live';
+      } else if (state === 'failed') {
+        micConnBadge.textContent = 'Connection Failed';
+        micConnBadge.className = 'badge badge-danger';
+        showToast('Audio connection dropped. Tap Release Mic and try again.', 'error');
+      } else {
+        micConnBadge.textContent = state;
+        micConnBadge.className = 'badge badge-standby';
+      }
+    };
+
+    const offer = await peerConnection.createOffer();
+    await peerConnection.setLocalDescription(offer);
+
+    socket.emit('webrtc-offer', {
+      roomCode,
+      offer,
+    });
+  }
+
+  function prepareMicActivationScreen() {
+    showScreen(screenLive);
+    micErrorCard.classList.add('hidden');
+
+    // If a live mic stream is already active, reuse it without prompting again
+    if (localStream && audioTrack && audioTrack.readyState === 'live') {
+      micActivatePanel.classList.add('hidden');
+      micControlsWrap.classList.remove('hidden');
+      micConnBadge.textContent = 'Connecting...';
+      micConnBadge.className = 'badge badge-standby';
+      setMicMode('ptt');
+      startWebRtcPeerAndOffer().catch((err) => {
+        console.error('WebRTC connection error:', err);
+        showMicError('Failed to connect audio to stage.', err);
+      });
+      return;
+    }
+
+    // Never call getUserMedia() inside a background socket event; wait for user tap
+    micActivatePanel.classList.remove('hidden');
+    micControlsWrap.classList.add('hidden');
+    activateMicBtn.disabled = false;
+    micConnBadge.textContent = 'Tap to Activate';
+    micConnBadge.className = 'badge badge-standby';
+  }
+
+  async function activateMicAndConnect() {
+    micErrorCard.classList.add('hidden');
+    activateMicBtn.disabled = true;
+    micConnBadge.textContent = 'Starting Mic...';
+    micConnBadge.className = 'badge badge-standby';
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      const envErr = new Error(
+        window.isSecureContext
+          ? 'navigator.mediaDevices.getUserMedia is not available in this browser.'
+          : 'Microphone API requires a secure HTTPS context.'
+      );
+      envErr.name = 'MediaDevicesUnavailable';
+      showMicError(
+        'Microphone API is unavailable in this browser context.',
+        envErr
+      );
+      micConnBadge.textContent = window.isSecureContext ? 'Mic Unavailable' : 'HTTPS Required';
+      micConnBadge.className = 'badge badge-danger';
+      activateMicBtn.disabled = false;
+      return;
+    }
+
+    pttButton.disabled = false;
+    modePttBtn.disabled = false;
+    modeHandsfreeBtn.disabled = false;
+
+    try {
+      localStream = await requestMicStreamWithFallback();
+
+      audioTrack = localStream.getAudioTracks()[0];
+      if (!audioTrack) {
+        throw new Error('No audio input track detected.');
+      }
+
+      micActivatePanel.classList.add('hidden');
+      micControlsWrap.classList.remove('hidden');
+
+      // Default to Push-to-Talk (muted until held)
+      setMicMode('ptt');
+      startLocalLevelMeter(localStream);
+
+      await startWebRtcPeerAndOffer();
+    } catch (err) {
+      console.error('Microphone or WebRTC startup failed:', err);
+      teardownMicSession();
+      activateMicBtn.disabled = false;
+      micActivatePanel.classList.remove('hidden');
+      micControlsWrap.classList.add('hidden');
+
+      const friendly =
+        err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError'
+          ? 'Microphone permission was denied. Allow microphone access in browser settings and tap again.'
+          : 'Could not access microphone.';
+      showMicError(friendly, err);
+      micConnBadge.textContent = 'Mic Blocked';
+      micConnBadge.className = 'badge badge-danger';
+      showToast('Unable to start microphone.', 'error');
+    }
+  }
+
+  // ========================
+  // Socket.IO Event Handlers
+  // ========================
+  socket.on('join-error', ({ message }) => {
+    joinSubmitBtn.disabled = false;
+    showToast(message || 'Unable to join room.', 'error');
+  });
+
+  socket.on('action-error', ({ message }) => {
+    showToast(message || 'Action failed.', 'error');
+  });
+
+  socket.on('joined-room', ({ roomCode: joinedCode, name, activeSpeaker }) => {
+    roomCode = joinedCode;
+    userName = name;
+    joinSubmitBtn.disabled = false;
+
+    roomPill.textContent = `Room ${roomCode}`;
+    roomPill.className = 'badge badge-cyan';
+    displayUserNameEl.textContent = userName;
+
+    updateSpeakerBanner(activeSpeaker);
+    setQueueUI(false);
+    showScreen(screenWaiting);
+    showToast(`Joined room ${roomCode}.`, 'success');
+  });
+
+  socket.on('speaker-changed', ({ activeSpeaker }) => {
+    updateSpeakerBanner(activeSpeaker);
+  });
+
+  socket.on('queue-position', ({ position, total }) => {
+    if (position > 0) {
+      setQueueUI(true, position, total);
+    } else {
+      setQueueUI(false);
+    }
+  });
+
+  socket.on('hand-dismissed', ({ reason }) => {
+    setQueueUI(false);
+    showToast(reason || 'Your request was dismissed.', 'warn');
+  });
+
+  socket.on('mic-approved', () => {
+    setQueueUI(false);
+    showToast('Microphone approved! Tap Activate Microphone to connect.', 'success');
+    prepareMicActivationScreen();
+  });
+
+  socket.on('mic-revoked', ({ reason }) => {
+    teardownMicSession();
+    setQueueUI(false);
+    showScreen(screenWaiting);
+    showToast(reason || 'Microphone turn ended.', 'info');
+  });
+
+  socket.on('webrtc-answer', async ({ answer }) => {
+    if (!peerConnection || !answer) return;
+    try {
+      await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+      remoteDescriptionSet = true;
+
+      for (const candidate of pendingIceCandidates) {
+        await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+      }
+      pendingIceCandidates = [];
+    } catch (err) {
+      console.error('Error applying WebRTC answer:', err);
+      showToast('WebRTC handshake error.', 'error');
+    }
+  });
+
+  socket.on('webrtc-ice-candidate', async ({ candidate }) => {
+    if (!candidate) return;
+    if (!peerConnection || !remoteDescriptionSet) {
+      pendingIceCandidates.push(candidate);
+      return;
+    }
+    try {
+      await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch (err) {
+      console.warn('Error adding ICE candidate on audience:', err);
+    }
+  });
+
+  socket.on('room-ended', ({ message }) => {
+    teardownMicSession();
+    roomPill.textContent = 'Ended';
+    roomPill.className = 'badge badge-danger';
+    endedReasonEl.textContent = message || 'The host ended the session.';
+    showScreen(screenEnded);
+  });
+
+  // ========================
+  // UI Event Listeners
+  // ========================
+  joinForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const enteredName = nameInput.value.trim();
+    const enteredCode = roomCodeInput.value.trim().toUpperCase();
+    if (!enteredName || !enteredCode) return;
+
+    joinSubmitBtn.disabled = true;
+    socket.emit('join-room', { roomCode: enteredCode, name: enteredName });
+  });
+
+  raiseHandBtn.addEventListener('click', () => {
+    const topic = topicInput.value.trim();
+    socket.emit('raise-hand', { roomCode, name: userName, topic });
+  });
+
+  lowerHandBtn.addEventListener('click', () => {
+    socket.emit('lower-hand', { roomCode });
+    setQueueUI(false);
+  });
+
+  activateMicBtn.addEventListener('click', () => {
+    activateMicAndConnect();
+  });
+
+  modePttBtn.addEventListener('click', () => setMicMode('ptt'));
+  modeHandsfreeBtn.addEventListener('click', () => setMicMode('handsfree'));
+
+  // Push-to-Talk Pointer Events (prevent mobile long-press context menu)
+  pttButton.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  pttButton.addEventListener('pointerdown', (e) => {
+    if (pttButton.disabled) return;
+    e.preventDefault();
+    if (micMode === 'ptt') {
+      try {
+        pttButton.setPointerCapture(e.pointerId);
+      } catch (_err) {
+        // ignore if unsupported
+      }
+      setTalkingState(true);
+    }
+  });
+
+  const endPttHold = () => {
+    if (micMode === 'ptt') {
+      // Immediately disable the outgoing audio track to stop trailing room sound
+      if (audioTrack) {
+        audioTrack.enabled = false;
+      }
+      if (isTalking) {
+        setTalkingState(false);
+      }
+    }
+  };
+
+  pttButton.addEventListener('pointerup', endPttHold);
+  pttButton.addEventListener('pointercancel', endPttHold);
+  pttButton.addEventListener('lostpointercapture', endPttHold);
+  window.addEventListener('blur', endPttHold);
+
+  pttButton.addEventListener('click', () => {
+    if (pttButton.disabled) return;
+    if (micMode === 'handsfree') {
+      setTalkingState(!isTalking);
+    }
+  });
+
+  releaseMicBtn.addEventListener('click', () => {
+    teardownMicSession();
+    socket.emit('speaker-release-mic', { roomCode });
+    showScreen(screenWaiting);
+  });
+
+  // Auto-fill ?room=XXXXXX from QR scan URL
+  const params = new URLSearchParams(window.location.search);
+  const urlRoom = params.get('room');
+  if (urlRoom) {
+    roomCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 6);
+  }
+})();

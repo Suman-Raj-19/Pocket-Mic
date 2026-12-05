@@ -1,0 +1,24 @@
+{
+  "name": "pocket-mic",
+  "version": "1.0.0",
+  "description": "Zero-install real-time wireless auditorium microphone over WebRTC and Web Audio DSP",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "webrtc",
+    "websocket",
+    "microphone",
+    "auditorium",
+    "web-audio"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.4"
+  }
+}
