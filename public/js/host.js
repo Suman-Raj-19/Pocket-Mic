@@ -1759,7 +1759,7 @@
   }
 
   if (hostModeToggleBtn) {
-    const savedSimple = localStorage.getItem('pocketmic_host_simple_mode') === '1';
+    const savedSimple = localStorage.getItem('pocketmic_host_simple_mode') !== '0';
     applyHostViewMode(savedSimple);
     hostModeToggleBtn.addEventListener('click', () => {
       applyHostViewMode(!document.body.classList.contains('simple-mode'));
