@@ -63,6 +63,13 @@ function registerWebRtcHandlers(io, socket) {
     io.to(`${room.roomCode}:backstage`).emit('speaker-ptt-status', {
       isTalking: room.activeSpeaker.isTalking,
     });
+    io.to(`${room.roomCode}:moderator`).emit('speaker-ptt-status', {
+      socketId: socket.id,
+      isTalking: room.activeSpeaker.isTalking,
+    });
+    io.to(`${room.roomCode}:stage`).emit('speaker-ptt-status', {
+      isTalking: room.activeSpeaker.isTalking,
+    });
   });
 
   // Host Talkback (2-way walkie-talkie status broadcast)

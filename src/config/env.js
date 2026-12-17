@@ -3,11 +3,20 @@ const dotenv = require('dotenv');
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
+const cliArgs = new Set(process.argv.slice(2));
+const isOfflineMode =
+  cliArgs.has('--offline') || process.env.OFFLINE_MODE === 'true';
+const localHttps =
+  cliArgs.has('--https') || process.env.LOCAL_HTTPS === 'true' || isOfflineMode;
+
 const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProduction: process.env.NODE_ENV === 'production',
   port: Number(process.env.PORT) || 3000,
+  httpsPort: Number(process.env.HTTPS_PORT) || 3443,
   appUrl: (process.env.APP_URL || '').trim(),
+  isOfflineMode,
+  localHttps,
 
   supabaseUrl: (process.env.SUPABASE_URL || '').trim(),
   supabaseAnonKey: (process.env.SUPABASE_ANON_KEY || '').trim(),
@@ -29,10 +38,10 @@ const env = {
   meteredSecretKey: (process.env.METERED_SECRET_KEY || '').trim(),
 };
 
-env.isSupabaseConfigured = Boolean(
-  env.supabaseUrl && env.supabaseAnonKey && env.supabaseServiceRoleKey
-);
-env.isRedisConfigured = Boolean(env.redisUrl);
+env.isSupabaseConfigured =
+  !env.isOfflineMode &&
+  Boolean(env.supabaseUrl && env.supabaseAnonKey && env.supabaseServiceRoleKey);
+env.isRedisConfigured = !env.isOfflineMode && Boolean(env.redisUrl);
 
 const PLAN_LIMITS = {
   free: { maxAudience: 200, maxEvents: 5, label: 'Free' },

@@ -3,9 +3,11 @@ const { registerHostHandlers, scheduleHostGraceTimeout } = require('./hostHandle
 const { registerAudienceHandlers } = require('./audienceHandlers');
 const { registerWebRtcHandlers } = require('./webrtcHandlers');
 const { registerBackstageHandlers } = require('./backstageHandlers');
+const { registerModeratorHandlers } = require('./moderatorHandlers');
 const {
   emitAudienceCount,
   emitBackstageListeners,
+  emitModerators,
   emitQueueUpdates,
   clearActiveSpeaker,
 } = require('./roomHelpers');
@@ -16,6 +18,7 @@ function attachSocketHandlers(io) {
     registerAudienceHandlers(io, socket);
     registerWebRtcHandlers(io, socket);
     registerBackstageHandlers(io, socket);
+    registerModeratorHandlers(io, socket);
 
     socket.on('disconnect', async () => {
       const roomCode = socket.data?.roomCode;
@@ -31,6 +34,18 @@ function attachSocketHandlers(io) {
           message: 'Host connection interrupted. Reconnecting...',
         });
         scheduleHostGraceTimeout(io, room);
+        return;
+      }
+
+      if (socket.data?.role === 'stage') {
+        return;
+      }
+
+      if (socket.data?.role === 'moderator') {
+        if (room.moderators?.delete(socket.id)) {
+          await roomStore.saveRoom(room);
+          emitModerators(io, room);
+        }
         return;
       }
 

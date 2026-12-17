@@ -39,6 +39,14 @@ async function fetchMeteredTurn() {
 }
 
 async function getIceConfig() {
+  if (env.isOfflineMode) {
+    return {
+      iceServers: [],
+      hasTurn: false,
+      offline: true,
+    };
+  }
+
   const now = Date.now();
   if (cachedTurn.servers && cachedTurn.expiresAt > now) {
     return {

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
+    "start:offline": "node src/server.js --offline --https",
     "dev": "node --watch src/server.js"
   },
   "keywords": [

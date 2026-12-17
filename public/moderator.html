@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Co-Host Moderator — PocketMic</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <main class="audience-shell" style="max-width: 680px;">
+    <header class="audience-header">
+      <a href="/" class="brand-mark">
+        <div class="brand-icon" style="width: 28px; height: 28px;" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 15px; height: 15px;">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        </div>
+        <span style="font-size: 0.98rem;">PocketMic</span>
+        <span class="badge badge-cyan">Moderator</span>
+      </a>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span id="mod-audience-badge" class="badge badge-idle">0 Connected</span>
+        <span id="mod-conn-badge" class="badge badge-idle">Offline</span>
+      </div>
+    </header>
+
+    <!-- Join Screen -->
+    <section id="mod-join-screen" class="card audience-card">
+      <div>
+        <h1 style="margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -0.02em;">Co-Host Moderator Console</h1>
+        <p style="margin: 0; color: var(--text-secondary); font-size: 0.88rem;">
+          Approve, prioritize, cut, or ban speakers from your phone while the stage laptop runs audio.
+        </p>
+      </div>
+
+      <form id="mod-join-form" class="form-stack">
+        <div>
+          <label class="field-label" for="mod-name">Moderator Name</label>
+          <input id="mod-name" class="text-input" type="text" maxlength="40" placeholder="e.g., Stage Co-Host" required />
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label" for="mod-room-code">Room Code</label>
+            <input id="mod-room-code" class="text-input code-input" type="text" maxlength="8" placeholder="MIC482" required />
+          </div>
+          <div>
+            <label class="field-label" for="mod-key">Moderator Key</label>
+            <input id="mod-key" class="text-input code-input" type="text" maxlength="16" placeholder="KEY" style="letter-spacing: 0.12em;" required />
+          </div>
+        </div>
+
+        <button id="mod-join-btn" type="submit" class="btn btn-primary btn-lg" style="width: 100%;">
+          Open Moderator Console
+        </button>
+      </form>
+    </section>
+
+    <!-- Live Moderation Screen -->
+    <section id="mod-live-screen" class="hidden" style="display: flex; flex-direction: column; gap: 16px;">
+      <section class="card">
+        <div class="section-header">
+          <div>
+            <div id="mod-event-title" style="font-size: 0.78rem; color: var(--text-muted);">Live Stage</div>
+            <h2 class="section-title" style="margin-top: 2px;">Active Speaker</h2>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span id="mod-timer-badge" class="badge badge-cyan hidden mono">00:00</span>
+            <span id="mod-ptt-badge" class="badge badge-idle">Standby</span>
+          </div>
+        </div>
+
+        <div class="stage-speaker-row" style="margin-bottom: 0;">
+          <div class="speaker-identity">
+            <h2 id="mod-speaker-name" style="margin: 0 0 4px;">Waiting for Speaker</h2>
+            <p id="mod-speaker-topic" class="speaker-topic">
+              Approve someone from the queue below to open their mic.
+            </p>
+          </div>
+          <button id="mod-cut-mic-btn" class="btn btn-danger" type="button" disabled>
+            Cut Mic
+          </button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-header">
+          <h2 class="section-title">Speaker Queue</h2>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <a id="mod-open-stage-link" href="/stage.html" target="_blank" class="btn btn-ghost btn-sm">Stage Display</a>
+            <span id="mod-queue-badge" class="badge badge-idle">0 Waiting</span>
+          </div>
+        </div>
+
+        <div id="mod-queue-list" class="queue-list" style="max-height: 520px;">
+          <div class="queue-empty">No raised hands yet.</div>
+        </div>
+      </section>
+    </section>
+
+    <section id="mod-ended-screen" class="card audience-card hidden" style="text-align: center;">
+      <h2 style="margin: 0;">Moderation Session Ended</h2>
+      <p id="mod-ended-reason" style="margin: 0; color: var(--text-secondary);">The host ended this session.</p>
+      <a href="/" class="btn btn-primary btn-lg">Back to Home</a>
+    </section>
+  </main>
+
+  <div id="toast-container"></div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/moderator.js"></script>
+</body>
+</html>

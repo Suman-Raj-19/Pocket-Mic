@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stage Display — PocketMic</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    .stage-display-shell {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 24px 32px 32px;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .stage-display-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(340px, 0.78fr);
+      gap: 24px;
+      align-items: stretch;
+    }
+
+    .stage-hero-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 32px;
+      gap: 24px;
+    }
+
+    .stage-speaker-big {
+      margin: 12px 0 8px;
+      font-size: clamp(2.2rem, 4.6vw, 4rem);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.06;
+    }
+
+    .stage-topic-big {
+      margin: 0;
+      font-size: clamp(1.05rem, 1.8vw, 1.4rem);
+      color: var(--text-secondary);
+    }
+
+    .stage-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      height: 56px;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .stage-bars span {
+      flex: 1;
+      height: 18%;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.14);
+      transition: height 0.22s ease, background-color 0.22s ease;
+    }
+
+    .stage-bars.live span {
+      background: var(--accent-emerald);
+      animation: stageEqualizer 0.85s ease-in-out infinite alternate;
+    }
+
+    .stage-bars.live span:nth-child(2n) { animation-delay: 0.15s; }
+    .stage-bars.live span:nth-child(3n) { animation-delay: 0.3s; }
+    .stage-bars.live span:nth-child(5n) { animation-delay: 0.45s; }
+
+    @keyframes stageEqualizer {
+      from { height: 22%; }
+      to { height: 95%; }
+    }
+
+    .stage-qr-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 32px 24px;
+      gap: 18px;
+    }
+
+    .stage-qr-frame {
+      background: #ffffff;
+      padding: 14px;
+      border-radius: 16px;
+      width: 280px;
+      height: 280px;
+      display: grid;
+      place-items: center;
+    }
+
+    .stage-qr-frame img {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .stage-code-huge {
+      font-family: var(--font-mono);
+      font-size: clamp(2.1rem, 3.6vw, 3rem);
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      color: var(--text-primary);
+      line-height: 1;
+    }
+
+    @media (max-width: 960px) {
+      .stage-display-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-display-shell">
+    <header class="host-topbar">
+      <div class="brand-mark">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        </div>
+        <div>
+          <div id="stage-event-title" style="font-size: 1.05rem;">PocketMic Stage Display</div>
+          <div style="font-size: 0.74rem; color: var(--text-muted); font-weight: 500;">
+            Audience Wireless Microphone Queue
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <span id="stage-pin-badge" class="badge badge-standby hidden">PIN Protected</span>
+        <span id="stage-audience-badge" class="badge badge-cyan">0 Connected</span>
+        <span id="stage-conn-badge" class="badge badge-idle">Connecting...</span>
+        <button id="fullscreen-btn" class="btn btn-ghost btn-sm" type="button">Fullscreen</button>
+      </div>
+    </header>
+
+    <!-- Fallback Room Code Entry when opened without ?room= -->
+    <section id="stage-connect-card" class="card hidden" style="max-width: 440px; margin: 60px auto; width: 100%;">
+      <h2 style="margin: 0 0 6px;">Open Stage Projector View</h2>
+      <p style="margin: 0 0 14px; color: var(--text-secondary); font-size: 0.88rem;">
+        Enter the active 6-character Room Code from the Host Console.
+      </p>
+      <form id="stage-connect-form" class="form-stack">
+        <input id="stage-room-input" class="text-input code-input" type="text" maxlength="8" placeholder="ROOM CODE" required />
+        <button type="submit" class="btn btn-primary btn-lg">Open Stage Display</button>
+      </form>
+    </section>
+
+    <main id="stage-main-grid" class="stage-display-grid">
+      <section class="card stage-hero-card">
+        <div>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+            <span id="stage-air-badge" class="badge badge-idle">Standby</span>
+            <span id="stage-timer-badge" class="badge badge-cyan hidden mono" style="font-size: 1rem; padding: 5px 12px;">00:00</span>
+          </div>
+
+          <h1 id="stage-speaker-name" class="stage-speaker-big">Scan QR to Raise Your Hand</h1>
+          <p id="stage-speaker-topic" class="stage-topic-big">
+            Join from your phone browser with zero app installs.
+          </p>
+        </div>
+
+        <div id="stage-bars" class="stage-bars" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span class="section-title">Up Next in Queue</span>
+            <span id="stage-queue-count" class="badge badge-idle">0 Waiting</span>
+          </div>
+          <div id="stage-queue-preview" style="display: flex; flex-direction: column; gap: 8px;">
+            <div class="queue-empty" style="padding: 16px;">Queue is currently open. Raise your hand to ask a question.</div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="card stage-qr-card">
+        <div style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted);">
+          Scan to Join Stage Mic
+        </div>
+
+        <div class="stage-qr-frame">
+          <img id="stage-qr-image" alt="Scan to join PocketMic" />
+        </div>
+
+        <div>
+          <div style="font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin-bottom: 4px;">
+            Room Code
+          </div>
+          <div id="stage-room-code" class="stage-code-huge">------</div>
+        </div>
+
+        <div id="stage-join-url" class="mono" style="font-size: 0.82rem; color: var(--text-secondary); word-break: break-all;">
+          --
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="toast-container"></div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/stage.js"></script>
+</body>
+</html>

@@ -30,6 +30,7 @@
         <span id="pin-protected-badge" class="badge badge-standby hidden">PIN Locked</span>
         <span id="socket-status-badge" class="badge badge-idle">Connecting...</span>
         <span id="audio-status-badge" class="badge badge-standby">Audio Locked</span>
+        <a id="open-stage-display-btn" href="/stage.html" target="_blank" class="btn btn-ghost btn-sm">Stage Display</a>
         <a href="/dashboard.html" class="btn btn-ghost btn-sm">Dashboard</a>
         <button id="end-room-btn" class="btn btn-danger btn-sm" type="button">End Session</button>
         <button id="new-room-btn" class="btn btn-ghost btn-sm" type="button">New Room</button>
@@ -249,7 +250,15 @@
         <section class="card">
           <div class="section-header">
             <h2 class="section-title">Speaker Queue</h2>
-            <span id="queue-count-badge" class="badge badge-idle">0 Waiting</span>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <span id="moderator-count-badge" class="badge badge-idle">0 Co-Hosts</span>
+              <span id="queue-count-badge" class="badge badge-idle">0 Waiting</span>
+            </div>
+          </div>
+
+          <div class="join-url-row" style="margin-bottom: 12px;">
+            <input id="moderator-url-input" class="text-input" type="text" readonly placeholder="Co-Host Moderator Link" />
+            <button id="copy-moderator-btn" class="btn btn-ghost btn-sm" type="button">Copy Co-Host</button>
           </div>
 
           <div id="queue-list" class="queue-list">

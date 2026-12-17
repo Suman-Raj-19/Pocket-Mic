@@ -25,6 +25,10 @@ function generateListenerKey() {
   return crypto.randomBytes(5).toString('hex').toUpperCase();
 }
 
+function generateModeratorKey() {
+  return crypto.randomBytes(5).toString('hex').toUpperCase();
+}
+
 function serializeRoom(room) {
   return JSON.stringify({
     roomCode: room.roomCode,
@@ -35,6 +39,7 @@ function serializeRoom(room) {
     hostSocketId: room.hostSocketId,
     hostToken: room.hostToken,
     listenerKey: room.listenerKey,
+    moderatorKey: room.moderatorKey,
     maxBackstageListeners: room.maxBackstageListeners || MAX_BACKSTAGE_LISTENERS,
     hostDisconnectedAt: room.hostDisconnectedAt || null,
     maxAudience: room.maxAudience || 200,
@@ -43,6 +48,7 @@ function serializeRoom(room) {
     passcodeHash: room.passcodeHash || null,
     connectedAudience: Array.from(room.connectedAudience.entries()),
     backstageListeners: Array.from((room.backstageListeners || new Map()).entries()),
+    moderators: Array.from((room.moderators || new Map()).entries()),
     queue: room.queue || [],
     activeSpeaker: room.activeSpeaker || null,
     bannedClientIds: Array.from(room.bannedClientIds || []),
@@ -57,6 +63,7 @@ function deserializeRoom(raw) {
     ...data,
     connectedAudience: new Map(data.connectedAudience || []),
     backstageListeners: new Map(data.backstageListeners || []),
+    moderators: new Map(data.moderators || []),
     queue: Array.isArray(data.queue) ? data.queue : [],
     bannedClientIds: new Set(data.bannedClientIds || []),
     metrics: data.metrics || { peakAudience: 0, totalJoins: 0, totalQuestions: 0 },
@@ -75,6 +82,7 @@ function createRoomObject({
   passcodeHash = null,
   hostToken = generateToken(),
   listenerKey = generateListenerKey(),
+  moderatorKey = generateModeratorKey(),
 }) {
   return {
     roomCode,
@@ -85,6 +93,7 @@ function createRoomObject({
     hostSocketId,
     hostToken,
     listenerKey,
+    moderatorKey,
     maxBackstageListeners: MAX_BACKSTAGE_LISTENERS,
     hostDisconnectedAt: null,
     maxAudience,
@@ -93,6 +102,7 @@ function createRoomObject({
     passcodeHash,
     connectedAudience: new Map(),
     backstageListeners: new Map(),
+    moderators: new Map(),
     queue: [],
     activeSpeaker: null,
     bannedClientIds: new Set(),
@@ -169,6 +179,7 @@ module.exports = {
   generateRoomCode,
   generateToken,
   generateListenerKey,
+  generateModeratorKey,
   createRoomObject,
   getRoom,
   saveRoom,

@@ -64,6 +64,10 @@
   const applyBaseUrlBtn = document.getElementById('apply-base-url-btn');
 
   const queueCountBadge = document.getElementById('queue-count-badge');
+  const moderatorCountBadge = document.getElementById('moderator-count-badge');
+  const moderatorUrlInput = document.getElementById('moderator-url-input');
+  const copyModeratorBtn = document.getElementById('copy-moderator-btn');
+  const openStageDisplayBtn = document.getElementById('open-stage-display-btn');
   const queueListEl = document.getElementById('queue-list');
   const backstageCountBadge = document.getElementById('backstage-count-badge');
   const backstageUrlInput = document.getElementById('backstage-url-input');
@@ -76,6 +80,7 @@
   let roomCode = '';
   let hostToken = '';
   let listenerKey = '';
+  let moderatorKey = '';
   let maxBackstageListeners = 10;
   let speakerTimeLimitSec = 0;
   let customBaseUrl = window.location.origin;
@@ -708,7 +713,25 @@
     }
   }
 
+  async function detectOfflineLanBase() {
+    try {
+      const res = await fetch('/api/health');
+      if (!res.ok) return;
+      const data = await res.json();
+      const isLocalhost =
+        window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      if (isLocalhost && data.lanUrl) {
+        customBaseUrl = data.lanUrl;
+        if (baseUrlInput) baseUrlInput.value = data.lanUrl;
+        updateQrAndLink();
+      }
+    } catch (_err) {
+      // ignore
+    }
+  }
+
   refreshIceConfig();
+  detectOfflineLanBase();
 
   async function ensureHostMic() {
     await unlockStageAudio();
@@ -986,6 +1009,12 @@
     if (backstageUrlInput && listenerKey) {
       backstageUrlInput.value = `${cleanBase}/listen.html?room=${encodeURIComponent(roomCode)}&key=${encodeURIComponent(listenerKey)}`;
     }
+    if (moderatorUrlInput && moderatorKey) {
+      moderatorUrlInput.value = `${cleanBase}/moderator.html?room=${encodeURIComponent(roomCode)}&key=${encodeURIComponent(moderatorKey)}`;
+    }
+    if (openStageDisplayBtn) {
+      openStageDisplayBtn.href = `/stage.html?room=${encodeURIComponent(roomCode)}&base=${encodeURIComponent(cleanBase)}`;
+    }
 
     try {
       const res = await fetch(`/api/qr?url=${encodeURIComponent(joinUrl)}`);
@@ -1221,6 +1250,7 @@
     roomCode: newCode,
     hostToken: newHostToken,
     listenerKey: newListenerKey,
+    moderatorKey: newModeratorKey,
     maxBackstageListeners: newMaxBackstage,
     title,
     speakerTimeLimitSec: limitSec,
@@ -1230,6 +1260,7 @@
     roomCode = newCode;
     hostToken = newHostToken || hostToken;
     listenerKey = newListenerKey || listenerKey;
+    moderatorKey = newModeratorKey || moderatorKey;
     maxBackstageListeners = Number(newMaxBackstage) || 10;
     speakerTimeLimitSec = Number(limitSec) || 0;
 
@@ -1271,6 +1302,13 @@
 
   socket.on('backstage-updated', ({ count, max, listeners }) => {
     renderBackstageList(count, max, listeners);
+  });
+
+  socket.on('moderator-updated', ({ count }) => {
+    if (moderatorCountBadge) {
+      moderatorCountBadge.textContent = `${count} Co-Host${count === 1 ? '' : 's'}`;
+      moderatorCountBadge.className = count > 0 ? 'badge badge-live' : 'badge badge-idle';
+    }
   });
 
   socket.on('backstage-listener-joined', ({ listenerSocketId }) => {
@@ -1447,7 +1485,15 @@
   if (copyBackstageBtn) {
     copyBackstageBtn.addEventListener('click', () => {
       if (backstageUrlInput?.value) {
-        copyToClipboard(backstageUrlInput.value, 'Backstage monitor link');
+        copyToClipboard(backstageUrlInput.value, 'Backstage / Walkie-Talkie link');
+      }
+    });
+  }
+
+  if (copyModeratorBtn) {
+    copyModeratorBtn.addEventListener('click', () => {
+      if (moderatorUrlInput?.value) {
+        copyToClipboard(moderatorUrlInput.value, 'Co-Host Moderator link');
       }
     });
   }

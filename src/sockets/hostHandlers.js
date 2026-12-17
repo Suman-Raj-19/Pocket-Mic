@@ -9,6 +9,7 @@ const {
   clearSpeakerTimer,
   emitQueueUpdates,
   emitBackstageListeners,
+  emitModerators,
   emitAudienceCount,
   broadcastActiveSpeaker,
   clearActiveSpeaker,
@@ -16,6 +17,11 @@ const {
 } = require('./roomHelpers');
 
 const HOST_GRACE_PERIOD_MS = 60 * 1000;
+
+function isAuthorizedModerator(room, socketId) {
+  if (!room || !socketId) return false;
+  return room.hostSocketId === socketId || Boolean(room.moderators?.has(socketId));
+}
 
 function registerHostHandlers(io, socket) {
   // Host starts a room (linked to a persistent eventId or ad-hoc) or rejoins an active one
@@ -37,6 +43,7 @@ function registerHostHandlers(io, socket) {
             roomCode: existingRoom.roomCode,
             hostToken: existingRoom.hostToken,
             listenerKey: existingRoom.listenerKey,
+            moderatorKey: existingRoom.moderatorKey,
             maxBackstageListeners: existingRoom.maxBackstageListeners || 10,
             eventId: existingRoom.eventId,
             title: existingRoom.title,
@@ -48,6 +55,7 @@ function registerHostHandlers(io, socket) {
 
           emitAudienceCount(io, existingRoom);
           emitBackstageListeners(io, existingRoom);
+          emitModerators(io, existingRoom);
           emitQueueUpdates(io, existingRoom);
           broadcastActiveSpeaker(io, existingRoom);
           io.to(existingRoom.roomCode).emit('host-reconnected');
@@ -98,6 +106,7 @@ function registerHostHandlers(io, socket) {
             roomCode: alreadyLive.roomCode,
             hostToken: alreadyLive.hostToken,
             listenerKey: alreadyLive.listenerKey,
+            moderatorKey: alreadyLive.moderatorKey,
             maxBackstageListeners: alreadyLive.maxBackstageListeners || 10,
             eventId: alreadyLive.eventId,
             title: alreadyLive.title,
@@ -109,6 +118,7 @@ function registerHostHandlers(io, socket) {
 
           emitAudienceCount(io, alreadyLive);
           emitBackstageListeners(io, alreadyLive);
+          emitModerators(io, alreadyLive);
           emitQueueUpdates(io, alreadyLive);
           broadcastActiveSpeaker(io, alreadyLive);
           Array.from((alreadyLive.backstageListeners || new Map()).values()).forEach((listener) => {
@@ -144,6 +154,7 @@ function registerHostHandlers(io, socket) {
         roomCode: room.roomCode,
         hostToken: room.hostToken,
         listenerKey: room.listenerKey,
+        moderatorKey: room.moderatorKey,
         maxBackstageListeners: room.maxBackstageListeners || 10,
         eventId: room.eventId,
         title: room.title,
@@ -158,11 +169,11 @@ function registerHostHandlers(io, socket) {
     }
   });
 
-  // Host approves a speaker (strict single-speaker enforcement + optional timer)
+  // Host or Co-Host Moderator approves a speaker
   socket.on('host-approve-speaker', async ({ roomCode: rawCode, targetSocketId } = {}) => {
     const roomCode = normalizeRoomCode(rawCode);
     const room = await roomStore.getRoom(roomCode);
-    if (!room || room.hostSocketId !== socket.id) return;
+    if (!isAuthorizedModerator(room, socket.id)) return;
 
     const member = room.connectedAudience.get(targetSocketId);
     if (!member) {
@@ -225,7 +236,7 @@ function registerHostHandlers(io, socket) {
   socket.on('host-revoke-speaker', async ({ roomCode: rawCode } = {}) => {
     const roomCode = normalizeRoomCode(rawCode);
     const room = await roomStore.getRoom(roomCode);
-    if (!room || room.hostSocketId !== socket.id) return;
+    if (!isAuthorizedModerator(room, socket.id)) return;
 
     await clearActiveSpeaker(io, room, 'Host ended your microphone turn.', 'revoked');
   });
@@ -233,7 +244,7 @@ function registerHostHandlers(io, socket) {
   socket.on('host-remove-from-queue', async ({ roomCode: rawCode, targetSocketId } = {}) => {
     const roomCode = normalizeRoomCode(rawCode);
     const room = await roomStore.getRoom(roomCode);
-    if (!room || room.hostSocketId !== socket.id) return;
+    if (!isAuthorizedModerator(room, socket.id)) return;
 
     const removed = room.queue.find((item) => item.socketId === targetSocketId);
     const prevLen = room.queue.length;
@@ -265,7 +276,7 @@ function registerHostHandlers(io, socket) {
   socket.on('host-prioritize-speaker', async ({ roomCode: rawCode, targetSocketId } = {}) => {
     const roomCode = normalizeRoomCode(rawCode);
     const room = await roomStore.getRoom(roomCode);
-    if (!room || room.hostSocketId !== socket.id) return;
+    if (!isAuthorizedModerator(room, socket.id)) return;
 
     const index = room.queue.findIndex((item) => item.socketId === targetSocketId);
     if (index > 0) {
@@ -281,7 +292,7 @@ function registerHostHandlers(io, socket) {
   socket.on('host-ban-audience', async ({ roomCode: rawCode, targetSocketId } = {}) => {
     const roomCode = normalizeRoomCode(rawCode);
     const room = await roomStore.getRoom(roomCode);
-    if (!room || room.hostSocketId !== socket.id) return;
+    if (!isAuthorizedModerator(room, socket.id)) return;
 
     const member = room.connectedAudience.get(targetSocketId);
     if (member?.clientId) {
@@ -318,6 +329,20 @@ function registerHostHandlers(io, socket) {
         listenerSocketId: targetSocketId,
       });
       emitBackstageListeners(io, room);
+    }
+  });
+
+  socket.on('host-kick-moderator', async ({ roomCode: rawCode, targetSocketId } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || room.hostSocketId !== socket.id || !targetSocketId) return;
+
+    if (room.moderators?.delete(targetSocketId)) {
+      await roomStore.saveRoom(room);
+      io.to(targetSocketId).emit('room-ended', {
+        message: 'You were removed as a co-host moderator by the host.',
+      });
+      emitModerators(io, room);
     }
   });
 

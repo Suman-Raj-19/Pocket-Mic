@@ -39,6 +39,15 @@ function emitQueueUpdates(io, room) {
     queue: room.queue,
   });
 
+  io.to(`${room.roomCode}:moderator`).emit('queue-updated', {
+    queue: room.queue,
+  });
+
+  io.to(`${room.roomCode}:stage`).emit('stage-queue-updated', {
+    queuePreview: room.queue.slice(0, 3).map((item) => ({ name: item.name, topic: item.topic })),
+    totalWaiting: room.queue.length,
+  });
+
   room.queue.forEach((item, index) => {
     io.to(item.socketId).emit('queue-position', {
       position: index + 1,
@@ -56,10 +65,19 @@ function emitBackstageListeners(io, room) {
   });
 }
 
-function emitAudienceCount(io, room) {
-  io.to(room.hostSocketId).emit('audience-updated', {
-    count: room.connectedAudience.size,
+function emitModerators(io, room) {
+  const moderators = Array.from((room.moderators || new Map()).values());
+  io.to(room.hostSocketId).emit('moderator-updated', {
+    count: moderators.length,
+    moderators,
   });
+}
+
+function emitAudienceCount(io, room) {
+  const payload = { count: room.connectedAudience.size };
+  io.to(room.hostSocketId).emit('audience-updated', payload);
+  io.to(`${room.roomCode}:moderator`).emit('audience-updated', payload);
+  io.to(`${room.roomCode}:stage`).emit('audience-updated', payload);
 }
 
 function broadcastActiveSpeaker(io, room) {
@@ -69,10 +87,15 @@ function broadcastActiveSpeaker(io, room) {
         name: room.activeSpeaker.name,
         topic: room.activeSpeaker.topic,
         isTalking: room.activeSpeaker.isTalking,
+        approvedAt: room.activeSpeaker.approvedAt || null,
       }
     : null;
 
   io.to(room.hostSocketId).emit('active-speaker-changed', {
+    activeSpeaker: hostPayload,
+  });
+
+  io.to(`${room.roomCode}:moderator`).emit('active-speaker-changed', {
     activeSpeaker: hostPayload,
   });
 
@@ -133,6 +156,7 @@ module.exports = {
   clearSpeakerTimer,
   emitQueueUpdates,
   emitBackstageListeners,
+  emitModerators,
   emitAudienceCount,
   broadcastActiveSpeaker,
   clearActiveSpeaker,
