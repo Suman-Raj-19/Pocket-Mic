@@ -1,3 +1,4 @@
+const { env } = require('../config/env');
 const roomStore = require('../services/roomStore');
 const eventService = require('../services/eventService');
 const { resolveUserFromToken } = require('../middleware/auth');
@@ -84,10 +85,22 @@ function registerHostHandlers(io, socket) {
           socket.emit('host-error', { message: 'Authentication required to launch this event.' });
           return;
         }
+        if (!user.isApproved) {
+          socket.emit('host-error', {
+            message: user.isExpired
+              ? 'Organizer access pass expired. Contact admin to renew.'
+              : 'Account pending founder approval.',
+          });
+          return;
+        }
 
         const event = await eventService.getEventById(eventId, user.id);
         if (!event) {
           socket.emit('host-error', { message: 'Event not found or access denied.' });
+          return;
+        }
+        if (event.is_disabled) {
+          socket.emit('host-error', { message: 'This event has been suspended by the platform admin.' });
           return;
         }
 
@@ -142,6 +155,26 @@ function registerHostHandlers(io, socket) {
           speakerTimeLimitSec: event.speaker_time_limit_sec || 0,
           passcodeHash: event.passcode_hash || null,
         };
+      } else if (env.isSupabaseConfigured) {
+        // Lock Quick Stage Room in Cloud Mode: only approved organizers can open rooms
+        const user = await resolveUserFromToken(accessToken);
+        if (!user) {
+          socket.emit('host-error', {
+            message: 'Sign in required to open a stage room.',
+            code: 'AUTH_REQUIRED',
+          });
+          return;
+        }
+        if (!user.isApproved) {
+          socket.emit('host-error', {
+            message: user.isExpired
+              ? 'Your access pass has expired. Contact the PocketMic admin.'
+              : 'Your account is pending founder approval.',
+            code: 'APPROVAL_REQUIRED',
+          });
+          return;
+        }
+        roomConfig.ownerId = user.id;
       }
 
       const room = roomStore.createRoomObject(roomConfig);

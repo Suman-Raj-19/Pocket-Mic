@@ -36,6 +36,11 @@ const env = {
 
   meteredAppName: (process.env.METERED_APP_NAME || '').trim(),
   meteredSecretKey: (process.env.METERED_SECRET_KEY || '').trim(),
+
+  adminEmails: (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
 };
 
 env.isSupabaseConfigured =

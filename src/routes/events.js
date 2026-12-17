@@ -1,5 +1,5 @@
 const express = require('express');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, requireApprovedOrganizer } = require('../middleware/auth');
 const {
   listEvents,
   getEventById,
@@ -19,6 +19,9 @@ router.get('/public/:roomCode', async (req, res) => {
     const event = await getEventByRoomCode(req.params.roomCode);
     if (!event) {
       return res.status(404).json({ error: 'Room not found.' });
+    }
+    if (event.is_disabled) {
+      return res.status(403).json({ error: 'This event has been suspended by the administrator.' });
     }
     return res.json({
       title: event.title,
@@ -43,7 +46,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
+router.post('/', requireApprovedOrganizer, async (req, res) => {
   try {
     const event = await createEvent(req.user, req.body || {});
     res.status(201).json({ event });
@@ -62,7 +65,7 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-router.patch('/:id', async (req, res) => {
+router.patch('/:id', requireApprovedOrganizer, async (req, res) => {
   try {
     const event = await updateEvent(req.params.id, req.user, req.body || {});
     res.json({ event });
@@ -71,7 +74,7 @@ router.patch('/:id', async (req, res) => {
   }
 });
 
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireApprovedOrganizer, async (req, res) => {
   try {
     const deleted = await deleteEvent(req.params.id, req.user.id);
     if (!deleted) return res.status(404).json({ error: 'Event not found.' });

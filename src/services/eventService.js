@@ -59,7 +59,7 @@ async function listEvents(ownerId) {
   if (env.isSupabaseConfigured) {
     const { data, error } = await supabaseAdmin
       .from('events')
-      .select('id, owner_id, title, description, room_code, has_passcode, status, max_audience, speaker_time_limit_sec, scheduled_at, created_at, updated_at')
+      .select('id, owner_id, title, description, room_code, has_passcode, status, is_disabled, max_audience, speaker_time_limit_sec, scheduled_at, created_at, updated_at')
       .eq('owner_id', ownerId)
       .order('created_at', { ascending: false });
 
@@ -169,7 +169,7 @@ async function createEvent(owner, payload) {
         speaker_time_limit_sec: speakerTimeLimitSec,
         scheduled_at: scheduledAt,
       })
-      .select('id, owner_id, title, description, room_code, has_passcode, status, max_audience, speaker_time_limit_sec, scheduled_at, created_at, updated_at')
+      .select('id, owner_id, title, description, room_code, has_passcode, status, is_disabled, max_audience, speaker_time_limit_sec, scheduled_at, created_at, updated_at')
       .single();
 
     if (error) throw new Error(error.message);
@@ -187,6 +187,7 @@ async function createEvent(owner, payload) {
     passcode_hash: passcodeHash,
     has_passcode: hasPasscode,
     status: 'scheduled',
+    is_disabled: false,
     max_audience: maxAudience,
     speaker_time_limit_sec: speakerTimeLimitSec,
     scheduled_at: scheduledAt,
@@ -458,6 +459,133 @@ async function getEventAnalytics(eventId, ownerId) {
   };
 }
 
+// ========================
+// Super-Admin Management Helpers
+// ========================
+async function listAllUsersAdmin() {
+  if (env.isSupabaseConfigured) {
+    const [{ data: profiles, error }, { data: events }] = await Promise.all([
+      supabaseAdmin
+        .from('profiles')
+        .select('id, email, full_name, organization_name, plan_tier, role, is_approved, access_expires_at, notes, created_at')
+        .order('created_at', { ascending: false }),
+      supabaseAdmin.from('events').select('id, owner_id'),
+    ]);
+    if (error) throw new Error(error.message);
+    const counts = new Map();
+    (events || []).forEach((ev) => {
+      counts.set(ev.owner_id, (counts.get(ev.owner_id) || 0) + 1);
+    });
+    return (profiles || []).map((p) => ({
+      ...p,
+      eventsCount: counts.get(p.id) || 0,
+    }));
+  }
+
+  const db = readLocalDb();
+  return [
+    {
+      id: '00000000-0000-0000-0000-000000000001',
+      email: 'organizer@pocketmic.local',
+      full_name: 'Local Organizer',
+      organization_name: 'Local Dev Workspace',
+      plan_tier: 'pro',
+      role: 'admin',
+      is_approved: true,
+      access_expires_at: null,
+      notes: 'Local dev admin',
+      created_at: new Date().toISOString(),
+      eventsCount: db.events.length,
+    },
+  ];
+}
+
+async function updateUserAccessAdmin(userId, payload = {}) {
+  const updates = {
+    updated_at: new Date().toISOString(),
+  };
+
+  if (typeof payload.isApproved === 'boolean') {
+    updates.is_approved = payload.isApproved;
+  }
+  if (['free', 'pro', 'enterprise'].includes(payload.planTier)) {
+    updates.plan_tier = payload.planTier;
+  }
+  if (['organizer', 'admin'].includes(payload.role)) {
+    updates.role = payload.role;
+  }
+  if (payload.accessExpiresAt !== undefined) {
+    updates.access_expires_at = payload.accessExpiresAt
+      ? new Date(payload.accessExpiresAt).toISOString()
+      : null;
+  }
+  if (typeof payload.notes === 'string') {
+    updates.notes = payload.notes.trim().slice(0, 200);
+  }
+
+  if (env.isSupabaseConfigured) {
+    const { data, error } = await supabaseAdmin
+      .from('profiles')
+      .update(updates)
+      .eq('id', userId)
+      .select('id, email, full_name, organization_name, plan_tier, role, is_approved, access_expires_at, notes, created_at')
+      .single();
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  return { id: userId, ...updates };
+}
+
+async function listAllEventsAdmin() {
+  if (env.isSupabaseConfigured) {
+    const [{ data: events, error }, { data: profiles }] = await Promise.all([
+      supabaseAdmin
+        .from('events')
+        .select('id, owner_id, title, room_code, has_passcode, status, is_disabled, max_audience, speaker_time_limit_sec, created_at')
+        .order('created_at', { ascending: false })
+        .limit(100),
+      supabaseAdmin.from('profiles').select('id, email, full_name'),
+    ]);
+    if (error) throw new Error(error.message);
+    const ownerMap = new Map((profiles || []).map((p) => [p.id, p]));
+    return (events || []).map((ev) => ({
+      ...ev,
+      ownerEmail: ownerMap.get(ev.owner_id)?.email || '--',
+    }));
+  }
+
+  const db = readLocalDb();
+  return db.events.map((ev) => ({
+    ...sanitizeEventForClient(ev),
+    ownerEmail: 'organizer@pocketmic.local',
+  }));
+}
+
+async function setEventDisabledAdmin(eventId, isDisabled) {
+  if (env.isSupabaseConfigured) {
+    const { data, error } = await supabaseAdmin
+      .from('events')
+      .update({
+        is_disabled: Boolean(isDisabled),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', eventId)
+      .select('id, owner_id, title, room_code, status, is_disabled')
+      .single();
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  const db = readLocalDb();
+  const ev = db.events.find((e) => e.id === eventId);
+  if (!ev) return null;
+  ev.is_disabled = Boolean(isDisabled);
+  ev.updated_at = new Date().toISOString();
+  writeLocalDb(db);
+  return sanitizeEventForClient(ev);
+}
+
 module.exports = {
   listEvents,
   getEventById,
@@ -471,4 +599,8 @@ module.exports = {
   logQuestion,
   getEventAnalytics,
   sanitizeEventForClient,
+  listAllUsersAdmin,
+  updateUserAccessAdmin,
+  listAllEventsAdmin,
+  setEventDisabledAdmin,
 };

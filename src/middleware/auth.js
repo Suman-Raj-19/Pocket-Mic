@@ -7,6 +7,11 @@ const LOCAL_DEV_USER = {
   fullName: 'Local Organizer',
   organizationName: 'Local Dev Workspace',
   planTier: 'pro',
+  role: 'admin',
+  isAdmin: true,
+  isApproved: true,
+  isExpired: false,
+  accessExpiresAt: null,
   isLocalDev: true,
 };
 
@@ -58,9 +63,36 @@ async function optionalAuth(req, _res, next) {
   return next();
 }
 
+function requireApprovedOrganizer(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Authentication required.' });
+  }
+  if (!req.user.isApproved) {
+    return res.status(403).json({
+      error: req.user.isExpired
+        ? 'Your organizer access pass has expired. Contact the PocketMic admin to renew.'
+        : 'Your account is pending founder approval before you can create or host events.',
+      code: req.user.isExpired ? 'ACCESS_EXPIRED' : 'APPROVAL_REQUIRED',
+    });
+  }
+  return next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Authentication required.' });
+  }
+  if (!req.user.isAdmin) {
+    return res.status(403).json({ error: 'Admin access required.' });
+  }
+  return next();
+}
+
 module.exports = {
   LOCAL_DEV_USER,
   resolveUserFromToken,
   requireAuth,
   optionalAuth,
+  requireApprovedOrganizer,
+  requireAdmin,
 };

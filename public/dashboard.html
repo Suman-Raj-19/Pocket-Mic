@@ -29,7 +29,8 @@
         <span id="user-name-label" style="font-size: 0.85rem; color: var(--text-secondary);">--</span>
         <span id="plan-badge" class="badge badge-idle">FREE</span>
         <span id="usage-badge" class="badge badge-idle">0 / 5 Events</span>
-        <a href="/host.html" class="btn btn-ghost btn-sm">Quick Room</a>
+        <a id="admin-panel-link" href="/admin.html" class="btn btn-warning btn-sm hidden">Admin Panel</a>
+        <a id="quick-room-link" href="/host.html" class="btn btn-ghost btn-sm">Quick Room</a>
         <button id="sign-out-btn" class="btn btn-ghost btn-sm" type="button">Sign Out</button>
       </div>
     </header>
@@ -41,7 +42,22 @@
       <span id="infra-status-pill" class="badge badge-idle">In-Memory Store</span>
     </div>
 
-    <section class="kpi-grid">
+    <section id="approval-pending-card" class="card hidden" style="max-width: 600px; margin: 40px auto; text-align: center; padding: 32px 24px;">
+      <span id="approval-status-badge" class="badge badge-standby" style="margin-bottom: 12px;">Pending Approval</span>
+      <h1 id="approval-heading" style="margin: 0 0 8px; font-size: 1.5rem;">Organizer Access Pending</h1>
+      <p id="approval-message" style="margin: 0 0 18px; color: var(--text-secondary); font-size: 0.94rem;">
+        To keep PocketMic safe for live events, new organizer accounts require admin approval before creating or hosting rooms.
+      </p>
+      <div class="room-code-box" style="justify-content: center; margin-bottom: 18px;">
+        <span id="pending-email-text" class="mono" style="font-size: 0.92rem;">--</span>
+      </div>
+      <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+        <button id="refresh-approval-btn" class="btn btn-primary" type="button">Check Approval Status</button>
+        <a href="/" class="btn btn-ghost">Back to Home</a>
+      </div>
+    </section>
+
+    <section id="kpi-section" class="kpi-grid">
       <article class="card kpi-card">
         <div class="kpi-label">Total Events</div>
         <div id="kpi-events" class="kpi-value">0</div>
@@ -60,7 +76,7 @@
       </article>
     </section>
 
-    <main class="dashboard-grid">
+    <main id="dashboard-workspace" class="dashboard-grid">
       <section class="card">
         <div class="section-header">
           <h2 class="section-title">New Event Room</h2>

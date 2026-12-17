@@ -15,6 +15,7 @@ const { attachSocketHandlers } = require('./sockets');
 const healthRoutes = require('./routes/health');
 const authRoutes = require('./routes/auth');
 const eventsRoutes = require('./routes/events');
+const adminRoutes = require('./routes/admin');
 const iceRoutes = require('./routes/ice');
 const qrRoutes = require('./routes/qr');
 
@@ -39,6 +40,7 @@ const io = new Server(server, {
 });
 
 app.set('trust proxy', 1);
+app.set('io', io);
 
 app.use(
   helmet({
@@ -55,6 +57,7 @@ app.use('/api', apiLimiter);
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/events', eventsRoutes);
+app.use('/api/admin', adminRoutes);
 app.use('/api/ice-config', iceRoutes);
 app.use('/api/qr', qrRoutes);
 

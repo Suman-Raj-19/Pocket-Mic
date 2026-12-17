@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Founder Admin Control — PocketMic</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="dashboard-shell">
+    <header class="host-topbar">
+      <a href="/dashboard.html" class="brand-mark">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        </div>
+        <div>
+          <div style="font-size: 0.98rem;">PocketMic Admin</div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 500;">
+            Founder Access &amp; Event Control
+          </div>
+        </div>
+      </a>
+
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <span id="admin-email-badge" class="badge badge-live">ADMIN</span>
+        <a href="/dashboard.html" class="btn btn-ghost btn-sm">Organizer Dashboard</a>
+        <button id="admin-refresh-btn" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+        <button id="admin-signout-btn" class="btn btn-ghost btn-sm" type="button">Sign Out</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <article class="card kpi-card">
+        <div class="kpi-label">Registered Accounts</div>
+        <div id="ad-kpi-users" class="kpi-value">0</div>
+      </article>
+      <article class="card kpi-card">
+        <div class="kpi-label">Approved Organizers</div>
+        <div id="ad-kpi-approved" class="kpi-value" style="color: var(--accent-emerald);">0</div>
+      </article>
+      <article class="card kpi-card">
+        <div class="kpi-label">Pending Approval</div>
+        <div id="ad-kpi-pending" class="kpi-value" style="color: var(--accent-amber);">0</div>
+      </article>
+      <article class="card kpi-card">
+        <div class="kpi-label">Active Live Rooms</div>
+        <div id="ad-kpi-rooms" class="kpi-value">0</div>
+      </article>
+    </section>
+
+    <section class="card" style="margin-bottom: 18px;">
+      <div class="section-header">
+        <h2 class="section-title">Organizer &amp; Hackathon Access Control</h2>
+        <span class="mono" style="font-size: 0.76rem; color: var(--text-muted);">Approve, grant timed passes, or revoke anytime</span>
+      </div>
+
+      <div id="admin-users-list" class="events-list">
+        <div class="queue-empty">Loading registered organizers...</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2 class="section-title">All Platform Event Rooms</h2>
+        <span class="mono" style="font-size: 0.76rem; color: var(--text-muted);">Suspend abusive or expired rooms instantly</span>
+      </div>
+
+      <div style="overflow-x: auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Event Title</th>
+              <th>Organizer</th>
+              <th>Room Code</th>
+              <th>Status</th>
+              <th>Capacity</th>
+              <th>Control</th>
+            </tr>
+          </thead>
+          <tbody id="admin-events-body">
+            <tr><td colspan="6" style="color: var(--text-muted);">Loading events...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="/js/auth-client.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

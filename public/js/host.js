@@ -1256,8 +1256,17 @@
     socketStatusBadge.className = 'badge badge-danger';
   });
 
-  socket.on('host-error', ({ message }) => {
+  socket.on('host-error', ({ message, code }) => {
     showToast(message || 'Unable to launch event console.', 'error');
+    if (code === 'AUTH_REQUIRED') {
+      setTimeout(() => {
+        window.location.href = `/login.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+      }, 900);
+    } else if (code === 'APPROVAL_REQUIRED') {
+      setTimeout(() => {
+        window.location.href = '/dashboard.html';
+      }, 1100);
+    }
   });
 
   socket.on('room-created', ({

@@ -4,9 +4,20 @@
   const userNameLabel = document.getElementById('user-name-label');
   const planBadge = document.getElementById('plan-badge');
   const usageBadge = document.getElementById('usage-badge');
+  const adminPanelLink = document.getElementById('admin-panel-link');
+  const quickRoomLink = document.getElementById('quick-room-link');
   const signOutBtn = document.getElementById('sign-out-btn');
   const localDevBanner = document.getElementById('local-dev-banner');
   const infraStatusPill = document.getElementById('infra-status-pill');
+
+  const approvalPendingCard = document.getElementById('approval-pending-card');
+  const approvalStatusBadge = document.getElementById('approval-status-badge');
+  const approvalHeading = document.getElementById('approval-heading');
+  const approvalMessage = document.getElementById('approval-message');
+  const pendingEmailText = document.getElementById('pending-email-text');
+  const refreshApprovalBtn = document.getElementById('refresh-approval-btn');
+  const kpiSection = document.getElementById('kpi-section');
+  const dashboardWorkspace = document.getElementById('dashboard-workspace');
 
   const kpiEventsEl = document.getElementById('kpi-events');
   const kpiLiveEl = document.getElementById('kpi-live');
@@ -87,8 +98,13 @@
       info.appendChild(descEl);
 
       const statusBadge = document.createElement('span');
-      statusBadge.className = ev.status === 'live' ? 'badge badge-live' : 'badge badge-idle';
-      statusBadge.textContent = ev.status === 'live' ? 'LIVE NOW' : 'READY';
+      if (ev.is_disabled) {
+        statusBadge.className = 'badge badge-danger';
+        statusBadge.textContent = 'SUSPENDED';
+      } else {
+        statusBadge.className = ev.status === 'live' ? 'badge badge-live' : 'badge badge-idle';
+        statusBadge.textContent = ev.status === 'live' ? 'LIVE NOW' : 'READY';
+      }
 
       top.appendChild(info);
       top.appendChild(statusBadge);
@@ -121,9 +137,19 @@
       actions.className = 'event-actions';
 
       const launchLink = document.createElement('a');
-      launchLink.href = `/host.html?eventId=${encodeURIComponent(ev.id)}`;
-      launchLink.className = 'btn btn-primary btn-sm';
-      launchLink.textContent = ev.status === 'live' ? 'Open Live Console' : 'Launch Stage Console';
+      launchLink.href = ev.is_disabled ? '#' : `/host.html?eventId=${encodeURIComponent(ev.id)}`;
+      launchLink.className = ev.is_disabled ? 'btn btn-ghost btn-sm' : 'btn btn-primary btn-sm';
+      launchLink.textContent = ev.is_disabled
+        ? 'Suspended by Admin'
+        : ev.status === 'live'
+          ? 'Open Live Console'
+          : 'Launch Stage Console';
+      if (ev.is_disabled) {
+        launchLink.addEventListener('click', (e) => {
+          e.preventDefault();
+          showToast('This event was suspended by the administrator.', 'error');
+        });
+      }
 
       const copyLinkBtn = document.createElement('button');
       copyLinkBtn.type = 'button';
@@ -276,6 +302,10 @@
     window.location.href = '/login.html';
   });
 
+  if (refreshApprovalBtn) {
+    refreshApprovalBtn.addEventListener('click', () => window.location.reload());
+  }
+
   async function init() {
     sessionContext = await window.PocketMicAuth.requireSessionOrRedirect('/dashboard.html');
     if (!sessionContext) return;
@@ -283,6 +313,28 @@
     const { user, planLimits } = sessionContext;
     userNameLabel.textContent = user.fullName || user.email;
     planBadge.textContent = (planLimits?.label || user.planTier || 'FREE').toUpperCase();
+    if (adminPanelLink) {
+      adminPanelLink.classList.toggle('hidden', !user.isAdmin);
+    }
+    if (quickRoomLink) {
+      quickRoomLink.classList.toggle('hidden', !user.isApproved);
+    }
+
+    if (!user.isApproved) {
+      kpiSection.classList.add('hidden');
+      dashboardWorkspace.classList.add('hidden');
+      approvalPendingCard.classList.remove('hidden');
+      pendingEmailText.textContent = user.email;
+      if (user.isExpired) {
+        approvalStatusBadge.textContent = 'Access Expired';
+        approvalStatusBadge.className = 'badge badge-danger';
+        approvalHeading.textContent = 'Organizer Access Pass Expired';
+        approvalMessage.textContent =
+          'Your temporary hackathon/event pass has expired. Share your email below with the PocketMic admin to extend access.';
+      }
+      return;
+    }
+
     kpiCapacityEl.textContent = String(planLimits?.maxAudience || 200);
     maxAudienceInput.max = String(planLimits?.maxAudience || 200);
     maxAudienceInput.value = String(Math.min(200, planLimits?.maxAudience || 200));
