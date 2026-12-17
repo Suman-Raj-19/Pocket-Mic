@@ -7,7 +7,9 @@ const {
   isValidEmail,
   emitQueueUpdates,
   emitAudienceCount,
+  broadcastActiveSpeaker,
   clearActiveSpeaker,
+  clearSpeakerReconnectTimer,
 } = require('./roomHelpers');
 
 const RAISE_HAND_COOLDOWN_MS = 2000;
@@ -98,9 +100,55 @@ function registerAudienceHandlers(io, socket) {
             isTalking: room.activeSpeaker.isTalking,
           }
         : null,
+      queue: room.queue.map((item) => ({
+        socketId: item.socketId,
+        name: item.name,
+        topic: item.topic,
+        upvotes: item.upvotes || 0,
+        requestedAt: item.requestedAt,
+      })),
     });
 
     emitAudienceCount(io, room);
+
+    // Auto-restore speaker floor if they reconnected within 20s grace window
+    const pending = room.pendingSpeakerReconnect;
+    if (
+      pending &&
+      pending.clientId === clientId &&
+      pending.expiresAt > Date.now() &&
+      !room.activeSpeaker
+    ) {
+      clearSpeakerReconnectTimer(roomCode);
+      room.pendingSpeakerReconnect = null;
+      const elapsedSec = Math.floor((Date.now() - (pending.approvedAt || Date.now())) / 1000);
+      const remainingLimit =
+        room.speakerTimeLimitSec > 0
+          ? Math.max(5, room.speakerTimeLimitSec - elapsedSec)
+          : 0;
+
+      room.activeSpeaker = {
+        socketId: socket.id,
+        clientId,
+        name,
+        email,
+        topic: pending.topic,
+        isTalking: false,
+        approvedAt: pending.approvedAt || Date.now(),
+        waitSeconds: pending.waitSeconds || 0,
+      };
+      await roomStore.saveRoom(room);
+
+      socket.emit('mic-approved', {
+        roomCode,
+        hostSocketId: room.hostSocketId,
+        name,
+        topic: pending.topic,
+        timeLimitSec: remainingLimit,
+        reconnected: true,
+      });
+      broadcastActiveSpeaker(io, room);
+    }
   });
 
   socket.on('raise-hand', async ({ roomCode: rawCode, name: rawName, topic: rawTopic } = {}) => {
@@ -144,8 +192,37 @@ function registerAudienceHandlers(io, socket) {
       topic,
       requestedAt: now,
       priority: 0,
+      upvotes: 0,
+      upvotedBy: [],
     });
     room.metrics.totalQuestions = (room.metrics.totalQuestions || 0) + 1;
+
+    await roomStore.saveRoom(room);
+    emitQueueUpdates(io, room);
+  });
+
+  // Crowd Q&A upvoting (1 vote per attendee clientId)
+  socket.on('upvote-question', async ({ roomCode: rawCode, targetSocketId } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode || socket.data?.roomCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || !targetSocketId) return;
+
+    const member = room.connectedAudience.get(socket.id);
+    if (!member) return;
+
+    const item = room.queue.find((q) => q.socketId === targetSocketId);
+    if (!item) return;
+
+    const voterId = member.clientId || socket.id;
+    if (!Array.isArray(item.upvotedBy)) item.upvotedBy = [];
+
+    const existingIdx = item.upvotedBy.indexOf(voterId);
+    if (existingIdx === -1) {
+      item.upvotedBy.push(voterId);
+    } else {
+      item.upvotedBy.splice(existingIdx, 1);
+    }
+    item.upvotes = item.upvotedBy.length;
 
     await roomStore.saveRoom(room);
     emitQueueUpdates(io, room);

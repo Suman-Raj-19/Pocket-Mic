@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Stage Console — PocketMic</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
@@ -30,6 +32,7 @@
         <span id="pin-protected-badge" class="badge badge-standby hidden">PIN Locked</span>
         <span id="socket-status-badge" class="badge badge-idle">Connecting...</span>
         <span id="audio-status-badge" class="badge badge-standby">Audio Locked</span>
+        <button id="host-mode-toggle" class="btn btn-ghost btn-sm" type="button">Simple View</button>
         <a id="open-stage-display-btn" href="/stage.html" target="_blank" class="btn btn-ghost btn-sm">Stage Display</a>
         <a href="/dashboard.html" class="btn btn-ghost btn-sm">Dashboard</a>
         <button id="end-room-btn" class="btn btn-danger btn-sm" type="button">End Session</button>
@@ -102,7 +105,7 @@
               </select>
             </div>
 
-            <button id="calibrate-noise-btn" class="btn btn-ghost" type="button">
+            <button id="calibrate-noise-btn" class="btn btn-ghost pro-only" type="button">
               Auto-Calibrate Room
             </button>
           </div>
@@ -125,7 +128,7 @@
             </button>
           </div>
 
-          <div class="volume-control">
+          <div class="volume-control pro-only">
             <div class="volume-header">
               <label for="gate-threshold">Background Noise Gate (Cuts surrounding sound &amp; echo)</label>
               <span class="mono" style="font-size: 0.82rem;">
@@ -136,7 +139,7 @@
             <input id="gate-threshold" type="range" min="0" max="0.12" step="0.002" value="0.025" />
           </div>
 
-          <details class="base-url-details">
+          <details class="base-url-details pro-only">
             <summary>Signal Processing Chain (<span id="gain-node-readout">180%</span> master)</summary>
             <div class="dsp-pipeline">
               <span class="dsp-node">WebRTC Mono 48kHz</span>
@@ -157,7 +160,7 @@
         </section>
 
         <!-- WebRTC Telemetry -->
-        <section class="card">
+        <section class="card pro-only">
           <div class="section-header">
             <h2 class="section-title">Network Telemetry</h2>
             <span id="ice-mode-label" class="mono" style="font-size: 0.76rem; color: var(--text-muted);">1000ms getStats()</span>
@@ -212,7 +215,7 @@
             </div>
           </div>
 
-          <details class="base-url-details">
+          <details class="base-url-details pro-only">
             <summary>Custom Base URL Override (for local tunnels)</summary>
             <div class="base-url-controls">
               <input
@@ -251,6 +254,7 @@
           <div class="section-header">
             <h2 class="section-title">Speaker Queue</h2>
             <div style="display: flex; align-items: center; gap: 6px;">
+              <button id="sort-queue-btn" class="btn btn-ghost btn-sm" type="button">Sort: Queue</button>
               <span id="moderator-count-badge" class="badge badge-idle">0 Co-Hosts</span>
               <span id="queue-count-badge" class="badge badge-idle">0 Waiting</span>
             </div>
@@ -282,6 +286,7 @@
   <div id="toast-container"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="/js/wake-lock.js"></script>
   <script src="/js/auth-client.js"></script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/host.js"></script>

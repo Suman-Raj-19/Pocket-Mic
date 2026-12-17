@@ -71,6 +71,10 @@ textarea {
   display: none !important;
 }
 
+body.simple-mode .pro-only {
+  display: none !important;
+}
+
 .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

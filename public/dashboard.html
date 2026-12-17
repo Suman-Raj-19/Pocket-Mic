@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Workspace — PocketMic</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
@@ -181,7 +183,10 @@
           <h2 id="analytics-title" class="section-title">Event Analytics</h2>
           <div id="analytics-subtitle" style="font-size: 0.82rem; color: var(--text-muted);">--</div>
         </div>
-        <button id="close-analytics-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button id="download-csv-btn" class="btn btn-primary btn-sm" type="button" disabled>Download CSV</button>
+          <button id="close-analytics-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+        </div>
       </div>
 
       <div class="telemetry-grid" style="margin-bottom: 18px;">

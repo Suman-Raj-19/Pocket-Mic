@@ -475,6 +475,7 @@
   socket.on('joined-backstage', ({ roomCode: code, eventTitle, activeSpeaker, queue, count, max }) => {
     roomCode = code;
     joinBtn.disabled = false;
+    window.PocketMicWakeLock?.enable();
     roomPill.textContent = `Room ${roomCode} (${count}/${max})`;
     roomPill.className = 'badge badge-live';
     eventTitleEl.textContent = eventTitle || 'Team Channel';
@@ -598,6 +599,7 @@
   });
 
   socket.on('room-ended', ({ message }) => {
+    window.PocketMicWakeLock?.disable();
     teardownAll();
     roomPill.textContent = 'Ended';
     roomPill.className = 'badge badge-danger';

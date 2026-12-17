@@ -31,6 +31,7 @@
   const refreshEventsBtn = document.getElementById('refresh-events-btn');
 
   const analyticsModal = document.getElementById('analytics-modal');
+  const downloadCsvBtn = document.getElementById('download-csv-btn');
   const closeAnalyticsBtn = document.getElementById('close-analytics-btn');
   const analyticsTitle = document.getElementById('analytics-title');
   const analyticsSubtitle = document.getElementById('analytics-subtitle');
@@ -44,6 +45,7 @@
 
   let sessionContext = null;
   let currentEvents = [];
+  let activeAnalyticsData = null;
 
   function showToast(message, type = 'info') {
     const toast = document.createElement('div');
@@ -208,7 +210,55 @@
     }
   }
 
+  function csvEscape(val) {
+    const str = String(val ?? '');
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  }
+
+  function downloadAnalyticsCsv() {
+    if (!activeAnalyticsData) return;
+    const { event, summary, questions = [] } = activeAnalyticsData;
+    const lines = [
+      ['Event Title', event.title],
+      ['Room Code', event.room_code],
+      ['Total Sessions', summary?.totalSessions || 0],
+      ['Total Joins', summary?.totalJoins || 0],
+      ['Peak Audience', summary?.peakAudience || 0],
+      ['Total Questions', summary?.totalQuestions || 0],
+      [],
+      ['Speaker', 'Topic', 'Status', 'Wait (sec)', 'Talk (sec)', 'Timestamp'],
+    ];
+
+    questions.forEach((q) => {
+      lines.push([
+        q.speaker_name,
+        q.topic || 'General question',
+        q.status,
+        q.wait_seconds || 0,
+        q.talk_seconds || 0,
+        q.created_at || '',
+      ]);
+    });
+
+    const csvContent = lines.map((row) => row.map(csvEscape).join(',')).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(event.room_code || 'pocketmic').toLowerCase()}-report.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('CSV report downloaded.', 'success');
+  }
+
   async function openAnalytics(ev) {
+    activeAnalyticsData = null;
+    if (downloadCsvBtn) downloadCsvBtn.disabled = true;
     analyticsTitle.textContent = `${ev.title} — Analytics`;
     analyticsSubtitle.textContent = `Room Code: ${ev.room_code}`;
     anQuestionsBody.innerHTML = '<tr><td colspan="5" style="color: var(--text-muted);">Loading...</td></tr>';
@@ -216,6 +266,8 @@
 
     try {
       const data = await window.PocketMicAuth.apiFetch(`/api/events/${ev.id}/analytics`);
+      activeAnalyticsData = data;
+      if (downloadCsvBtn) downloadCsvBtn.disabled = false;
       anSessions.textContent = String(data.summary?.totalSessions || 0);
       anJoins.textContent = String(data.summary?.totalJoins || 0);
       anPeak.textContent = String(data.summary?.peakAudience || 0);
@@ -292,6 +344,7 @@
   });
 
   refreshEventsBtn.addEventListener('click', loadEvents);
+  if (downloadCsvBtn) downloadCsvBtn.addEventListener('click', downloadAnalyticsCsv);
   closeAnalyticsBtn.addEventListener('click', () => analyticsModal.classList.add('hidden'));
   analyticsModal.addEventListener('click', (e) => {
     if (e.target === analyticsModal) analyticsModal.classList.add('hidden');

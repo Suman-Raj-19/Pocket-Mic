@@ -181,6 +181,7 @@
     totalWaiting,
   }) => {
     roomCode = code;
+    window.PocketMicWakeLock?.enable();
     speakerTimeLimitSec = Number(limitSec) || 0;
     eventTitleEl.textContent = eventTitle || 'PocketMic Stage';
     pinBadge.classList.toggle('hidden', !hasPasscode);

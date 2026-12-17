@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — PocketMic</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <main class="landing-shell" style="max-width: 820px; gap: 28px;">
+    <nav class="saas-nav">
+      <a href="/" class="brand-mark">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        </div>
+        <span>PocketMic</span>
+      </a>
+      <a href="/" class="btn btn-ghost btn-sm">Back to Home</a>
+    </nav>
+
+    <article class="card" style="padding: 28px; display: flex; flex-direction: column; gap: 14px;">
+      <h1 style="margin: 0; font-size: 1.7rem;">Privacy Policy</h1>
+      <p style="margin: 0; color: var(--text-secondary);">Last updated: December 2026</p>
+
+      <h3 style="margin: 8px 0 0;">1. Audio &amp; Microphone Streaming</h3>
+      <p style="margin: 0; color: var(--text-secondary);">
+        PocketMic transmits live microphone audio peer-to-peer (via WebRTC) directly from approved speakers to the event Host Console and authorized Backstage Monitors. PocketMic does not record or store audio streams on our servers by default.
+      </p>
+
+      <h3 style="margin: 8px 0 0;">2. Attendee &amp; Organizer Data</h3>
+      <p style="margin: 0; color: var(--text-secondary);">
+        Organizers sign in using Supabase Authentication (email/password or OAuth). When attendees join an event room, they provide a display name, email address (visible only to event moderators and organizers for participant identification), and optional question topic.
+      </p>
+
+      <h3 style="margin: 8px 0 0;">3. Event Analytics &amp; Retention</h3>
+      <p style="margin: 0; color: var(--text-secondary);">
+        Session counts, peak audience numbers, and Q&amp;A logs are stored in the organizer's workspace database so organizers can review or export CSV event reports. Organizers may delete their events and associated logs at any time from the Dashboard.
+      </p>
+    </article>
+  </main>
+</body>
+</html>

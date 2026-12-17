@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Co-Host Moderator — PocketMic</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
@@ -88,7 +89,8 @@
       <section class="card">
         <div class="section-header">
           <h2 class="section-title">Speaker Queue</h2>
-          <div style="display: flex; align-items: center; gap: 8px;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <button id="mod-sort-btn" class="btn btn-ghost btn-sm" type="button">Sort: Queue</button>
             <a id="mod-open-stage-link" href="/stage.html" target="_blank" class="btn btn-ghost btn-sm">Stage Display</a>
             <span id="mod-queue-badge" class="badge badge-idle">0 Waiting</span>
           </div>

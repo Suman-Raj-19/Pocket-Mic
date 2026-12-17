@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Audience Mic — PocketMic</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
@@ -88,6 +90,12 @@
           Enter Room
         </button>
       </form>
+
+      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-top: 8px; border-top: 1px solid var(--border-subtle); font-size: 0.74rem; color: var(--text-secondary); text-align: center;">
+        <div><strong style="display: block; color: var(--text-primary);">1. Join</strong>Enter name &amp; email</div>
+        <div><strong style="display: block; color: var(--text-primary);">2. Queue</strong>Raise hand or vote</div>
+        <div><strong style="display: block; color: var(--text-primary);">3. Speak</strong>Hold button to talk</div>
+      </div>
     </section>
 
     <!-- Screen 2: Waiting / Raise Hand Screen -->
@@ -140,6 +148,31 @@
         <button id="lower-hand-btn" type="button" class="btn btn-ghost btn-lg" style="width: 100%;">
           Lower Hand
         </button>
+      </div>
+
+      <!-- Pre-Check Mic Test -->
+      <div style="padding: 12px; border-radius: var(--radius-md); background: var(--bg-input); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 10px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+          <span style="font-size: 0.82rem; font-weight: 600;">Pre-Check Microphone</span>
+          <button id="precheck-mic-btn" type="button" class="btn btn-ghost btn-sm">Test Mic</button>
+        </div>
+        <div class="mic-meter-bar">
+          <div id="precheck-meter-fill" class="mic-meter-fill"></div>
+        </div>
+        <div id="precheck-status" style="font-size: 0.74rem; color: var(--text-muted);">
+          Optional: test mic permission before your turn so you connect instantly.
+        </div>
+      </div>
+
+      <!-- Crowd Q&A Upvoting -->
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span class="section-title" style="font-size: 0.76rem;">Questions in Queue</span>
+          <span id="audience-queue-count" class="badge badge-idle">0 Waiting</span>
+        </div>
+        <div id="audience-upvote-list" class="queue-list" style="max-height: 210px;">
+          <div class="queue-empty" style="padding: 14px;">No questions in queue yet.</div>
+        </div>
       </div>
     </section>
 
@@ -234,6 +267,7 @@
   <audio id="host-talkback-audio" autoplay playsinline class="hidden"></audio>
   <div id="toast-container"></div>
 
+  <script src="/js/wake-lock.js"></script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/audience.js"></script>
 </body>

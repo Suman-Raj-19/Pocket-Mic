@@ -1,0 +1,16 @@
+{
+  "name": "PocketMic — Wireless Stage & Walkie-Talkie",
+  "short_name": "PocketMic",
+  "description": "Zero-install real-time wireless auditorium microphone, Q&A queue, and team walkie-talkie.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

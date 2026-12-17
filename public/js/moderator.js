@@ -20,6 +20,7 @@
   const speakerTopicEl = document.getElementById('mod-speaker-topic');
   const cutMicBtn = document.getElementById('mod-cut-mic-btn');
   const openStageLink = document.getElementById('mod-open-stage-link');
+  const modSortBtn = document.getElementById('mod-sort-btn');
   const queueBadge = document.getElementById('mod-queue-badge');
   const queueListEl = document.getElementById('mod-queue-list');
   const endedReasonEl = document.getElementById('mod-ended-reason');
@@ -30,6 +31,7 @@
   let speakerTimeLimitSec = 0;
   let activeSpeaker = null;
   let currentQueue = [];
+  let sortByUpvotes = false;
   let timerInterval = null;
 
   function showToast(message, type = 'info') {
@@ -114,7 +116,11 @@
       return;
     }
 
-    currentQueue.forEach((item, index) => {
+    const displayQueue = sortByUpvotes
+      ? [...currentQueue].sort((a, b) => (b.upvotes || 0) - (a.upvotes || 0))
+      : currentQueue;
+
+    displayQueue.forEach((item, index) => {
       const card = document.createElement('div');
       card.className = 'queue-item';
 
@@ -135,13 +141,26 @@
       info.appendChild(nameEl);
       info.appendChild(topicEl);
 
+      const rightMeta = document.createElement('div');
+      rightMeta.style.display = 'flex';
+      rightMeta.style.alignItems = 'center';
+      rightMeta.style.gap = '6px';
+
+      if ((item.upvotes || 0) > 0) {
+        const voteBadge = document.createElement('span');
+        voteBadge.className = 'badge badge-live mono';
+        voteBadge.textContent = `▲ ${item.upvotes}`;
+        rightMeta.appendChild(voteBadge);
+      }
+
       const timeEl = document.createElement('span');
       timeEl.className = 'queue-item-time';
       timeEl.dataset.requestedAt = String(item.requestedAt);
       timeEl.textContent = formatWaitTime(item.requestedAt);
+      rightMeta.appendChild(timeEl);
 
       top.appendChild(info);
-      top.appendChild(timeEl);
+      top.appendChild(rightMeta);
 
       const actions = document.createElement('div');
       actions.className = 'queue-actions';
@@ -269,6 +288,14 @@
     if (!roomCode || !activeSpeaker) return;
     socket.emit('host-revoke-speaker', { roomCode });
   });
+
+  if (modSortBtn) {
+    modSortBtn.addEventListener('click', () => {
+      sortByUpvotes = !sortByUpvotes;
+      modSortBtn.textContent = sortByUpvotes ? 'Sort: Top Votes' : 'Sort: Queue';
+      renderQueue();
+    });
+  }
 
   const params = new URLSearchParams(window.location.search);
   const urlRoom = params.get('room');

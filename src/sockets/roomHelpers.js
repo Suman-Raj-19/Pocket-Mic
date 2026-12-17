@@ -4,6 +4,7 @@ const eventService = require('../services/eventService');
 // In-memory timers per process for host reconnect grace period & speaker time limits
 const hostDisconnectTimers = new Map();
 const speakerTimers = new Map();
+const speakerReconnectTimers = new Map();
 
 function normalizeRoomCode(code) {
   return typeof code === 'string' ? code.trim().toUpperCase() : '';
@@ -39,6 +40,14 @@ function clearSpeakerTimer(roomCode) {
   }
 }
 
+function clearSpeakerReconnectTimer(roomCode) {
+  const timer = speakerReconnectTimers.get(roomCode);
+  if (timer) {
+    clearTimeout(timer);
+    speakerReconnectTimers.delete(roomCode);
+  }
+}
+
 function emitQueueUpdates(io, room) {
   io.to(room.hostSocketId).emit('queue-updated', {
     queue: room.queue,
@@ -53,8 +62,23 @@ function emitQueueUpdates(io, room) {
   });
 
   io.to(`${room.roomCode}:stage`).emit('stage-queue-updated', {
-    queuePreview: room.queue.slice(0, 3).map((item) => ({ name: item.name, topic: item.topic })),
+    queuePreview: room.queue.slice(0, 3).map((item) => ({
+      name: item.name,
+      topic: item.topic,
+      upvotes: item.upvotes || 0,
+    })),
     totalWaiting: room.queue.length,
+  });
+
+  // Public privacy-safe queue for audience upvoting (no emails exposed)
+  io.to(room.roomCode).emit('audience-queue-updated', {
+    queue: room.queue.map((item) => ({
+      socketId: item.socketId,
+      name: item.name,
+      topic: item.topic,
+      upvotes: item.upvotes || 0,
+      requestedAt: item.requestedAt,
+    })),
   });
 
   room.queue.forEach((item, index) => {
@@ -147,6 +171,7 @@ async function clearActiveSpeaker(io, room, reason = 'Microphone session ended.'
 async function terminateRoom(io, roomCode, message = 'The host ended the session.') {
   clearHostDisconnectTimer(roomCode);
   clearSpeakerTimer(roomCode);
+  clearSpeakerReconnectTimer(roomCode);
 
   const room = await roomStore.getRoom(roomCode);
   if (!room) return;
@@ -162,12 +187,14 @@ async function terminateRoom(io, roomCode, message = 'The host ended the session
 module.exports = {
   hostDisconnectTimers,
   speakerTimers,
+  speakerReconnectTimers,
   normalizeRoomCode,
   sanitizeText,
   sanitizeEmail,
   isValidEmail,
   clearHostDisconnectTimer,
   clearSpeakerTimer,
+  clearSpeakerReconnectTimer,
   emitQueueUpdates,
   emitBackstageListeners,
   emitModerators,

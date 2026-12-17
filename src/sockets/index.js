@@ -10,6 +10,8 @@ const {
   emitModerators,
   emitQueueUpdates,
   clearActiveSpeaker,
+  clearSpeakerReconnectTimer,
+  speakerReconnectTimers,
 } = require('./roomHelpers');
 
 function attachSocketHandlers(io) {
@@ -70,7 +72,28 @@ function attachSocketHandlers(io) {
       room.queue = room.queue.filter((item) => item.socketId !== socket.id);
 
       if (room.activeSpeaker && room.activeSpeaker.socketId === socket.id) {
-        await clearActiveSpeaker(io, room, 'Speaker disconnected.', 'completed');
+        const droppedSpeaker = { ...room.activeSpeaker };
+        room.pendingSpeakerReconnect = {
+          clientId: droppedSpeaker.clientId,
+          name: droppedSpeaker.name,
+          email: droppedSpeaker.email || '',
+          topic: droppedSpeaker.topic,
+          approvedAt: droppedSpeaker.approvedAt,
+          waitSeconds: droppedSpeaker.waitSeconds || 0,
+          expiresAt: Date.now() + 20000,
+        };
+        await clearActiveSpeaker(io, room, 'Connection lost — reconnect within 20s to resume.', 'completed');
+
+        clearSpeakerReconnectTimer(roomCode);
+        const timer = setTimeout(async () => {
+          const latest = await roomStore.getRoom(roomCode);
+          if (latest && latest.pendingSpeakerReconnect?.clientId === droppedSpeaker.clientId) {
+            latest.pendingSpeakerReconnect = null;
+            await roomStore.saveRoom(latest);
+          }
+          speakerReconnectTimers.delete(roomCode);
+        }, 20000);
+        speakerReconnectTimers.set(roomCode, timer);
       } else {
         await roomStore.saveRoom(room);
       }

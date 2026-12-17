@@ -45,6 +45,11 @@
   const lowerHandBtn = document.getElementById('lower-hand-btn');
   const queuePositionText = document.getElementById('queue-position-text');
   const queueTotalText = document.getElementById('queue-total-text');
+  const precheckMicBtn = document.getElementById('precheck-mic-btn');
+  const precheckMeterFill = document.getElementById('precheck-meter-fill');
+  const precheckStatus = document.getElementById('precheck-status');
+  const audienceQueueCount = document.getElementById('audience-queue-count');
+  const audienceUpvoteList = document.getElementById('audience-upvote-list');
 
   const micConnBadge = document.getElementById('mic-conn-badge');
   const micErrorCard = document.getElementById('mic-error-card');
@@ -71,8 +76,16 @@
   const socket = io();
   let roomCode = '';
   let userName = '';
+  let userEmail = '';
+  let userPasscode = '';
+  let hasJoinedRoom = false;
   let micMode = 'ptt'; // 'ptt' | 'handsfree'
   let isTalking = false;
+  let precheckRaf = null;
+  let precheckCtx = null;
+  let precheckAnalyser = null;
+  let precheckSource = null;
+  let upvotedTargets = new Set();
 
   // WebRTC & Local Mic State
   let localStream = null;
@@ -261,7 +274,123 @@
     }
   }
 
+  function stopPrecheckMeter() {
+    if (precheckRaf) {
+      cancelAnimationFrame(precheckRaf);
+      precheckRaf = null;
+    }
+    if (precheckSource) {
+      try { precheckSource.disconnect(); } catch (_e) {}
+      precheckSource = null;
+    }
+    if (precheckCtx) {
+      precheckCtx.close().catch(() => {});
+      precheckCtx = null;
+    }
+    precheckAnalyser = null;
+    if (precheckMeterFill) precheckMeterFill.style.width = '0%';
+  }
+
+  async function runPrecheckMicTest() {
+    if (!precheckMicBtn) return;
+    if (localStream && audioTrack && audioTrack.readyState === 'live' && precheckRaf) {
+      stopPrecheckMeter();
+      precheckMicBtn.textContent = 'Mic Ready';
+      return;
+    }
+
+    precheckMicBtn.disabled = true;
+    precheckMicBtn.textContent = 'Testing...';
+    try {
+      if (!localStream || !audioTrack || audioTrack.readyState !== 'live') {
+        localStream = await requestMicStreamWithFallback();
+        audioTrack = localStream.getAudioTracks()[0] || null;
+        if (audioTrack) audioTrack.enabled = false;
+      }
+      if (!audioTrack) throw new Error('No microphone found.');
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        precheckCtx = new AudioCtx();
+        precheckAnalyser = precheckCtx.createAnalyser();
+        precheckAnalyser.fftSize = 128;
+        precheckSource = precheckCtx.createMediaStreamSource(localStream);
+        precheckSource.connect(precheckAnalyser);
+        const data = new Uint8Array(precheckAnalyser.frequencyBinCount);
+        const tick = () => {
+          precheckRaf = requestAnimationFrame(tick);
+          if (!precheckAnalyser) return;
+          precheckAnalyser.getByteFrequencyData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i += 1) sum += data[i];
+          const pct = Math.min(100, Math.round((sum / data.length / 80) * 100));
+          if (precheckMeterFill) precheckMeterFill.style.width = `${pct}%`;
+        };
+        tick();
+      }
+      precheckMicBtn.textContent = 'Stop Test';
+      if (precheckStatus) {
+        precheckStatus.textContent = 'Mic permission granted and ready! Speak to see input level.';
+        precheckStatus.style.color = '#34d399';
+      }
+    } catch (err) {
+      if (precheckStatus) {
+        precheckStatus.textContent = `Mic blocked: ${err.message || err.name}`;
+        precheckStatus.style.color = '#f87171';
+      }
+      precheckMicBtn.textContent = 'Test Mic';
+    } finally {
+      precheckMicBtn.disabled = false;
+    }
+  }
+
+  function renderAudienceUpvoteQueue(queue = []) {
+    if (!audienceUpvoteList || !audienceQueueCount) return;
+    audienceQueueCount.textContent = `${queue.length} Waiting`;
+    audienceQueueCount.className = queue.length > 0 ? 'badge badge-cyan' : 'badge badge-idle';
+    audienceUpvoteList.innerHTML = '';
+
+    if (queue.length === 0) {
+      audienceUpvoteList.innerHTML = '<div class="queue-empty" style="padding: 14px;">No questions in queue yet.</div>';
+      return;
+    }
+
+    queue.forEach((item, idx) => {
+      const row = document.createElement('div');
+      row.className = 'preview-queue-row';
+
+      const left = document.createElement('div');
+      left.style.minWidth = '0';
+      const title = document.createElement('div');
+      title.style.fontWeight = '600';
+      title.textContent = `${idx + 1}. ${item.name}`;
+      const topic = document.createElement('div');
+      topic.style.fontSize = '0.78rem';
+      topic.style.color = 'var(--text-secondary)';
+      topic.textContent = item.topic || 'General question';
+      left.appendChild(title);
+      left.appendChild(topic);
+
+      const voteBtn = document.createElement('button');
+      voteBtn.type = 'button';
+      const voted = upvotedTargets.has(item.socketId);
+      voteBtn.className = voted ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm';
+      voteBtn.textContent = `▲ ${item.upvotes || 0}`;
+      voteBtn.addEventListener('click', () => {
+        if (voted) upvotedTargets.delete(item.socketId);
+        else upvotedTargets.add(item.socketId);
+        socket.emit('upvote-question', { roomCode, targetSocketId: item.socketId });
+      });
+
+      row.appendChild(left);
+      row.appendChild(voteBtn);
+      audienceUpvoteList.appendChild(row);
+    });
+  }
+
   function teardownMicSession() {
+    window.PocketMicWakeLock?.disable();
+    stopPrecheckMeter();
     clearAudienceTimer();
     if (meterRaf) {
       cancelAnimationFrame(meterRaf);
@@ -457,15 +586,18 @@
   }
 
   function prepareMicActivationScreen() {
+    stopPrecheckMeter();
+    window.PocketMicWakeLock?.enable();
     showScreen(screenLive);
     micErrorCard.classList.add('hidden');
 
-    // If a live mic stream is already active, reuse it without prompting again
+    // If a live mic stream is already active (e.g. from pre-check test), reuse it immediately
     if (localStream && audioTrack && audioTrack.readyState === 'live') {
       micActivatePanel.classList.add('hidden');
       micControlsWrap.classList.remove('hidden');
       micConnBadge.textContent = 'Connecting...';
       micConnBadge.className = 'badge badge-standby';
+      startLocalLevelMeter(localStream);
       setMicMode('ptt');
       startWebRtcPeerAndOffer().catch((err) => {
         console.error('WebRTC connection error:', err);
@@ -567,9 +699,23 @@
     showToast(message || 'Action failed.', 'error');
   });
 
-  socket.on('joined-room', ({ roomCode: joinedCode, name, email, activeSpeaker }) => {
+  socket.on('connect', () => {
+    if (hasJoinedRoom && roomCode && userName && userEmail) {
+      socket.emit('join-room', {
+        roomCode,
+        name: userName,
+        email: userEmail,
+        passcode: userPasscode,
+        clientId,
+      });
+    }
+  });
+
+  socket.on('joined-room', ({ roomCode: joinedCode, name, email, activeSpeaker, queue }) => {
     roomCode = joinedCode;
     userName = name;
+    userEmail = email || userEmail;
+    hasJoinedRoom = true;
     joinSubmitBtn.disabled = false;
 
     roomPill.textContent = `Room ${roomCode}`;
@@ -577,9 +723,14 @@
     displayUserNameEl.textContent = email ? `${userName} (${email})` : userName;
 
     updateSpeakerBanner(activeSpeaker);
+    renderAudienceUpvoteQueue(queue || []);
     setQueueUI(false);
     showScreen(screenWaiting);
     showToast(`Joined room ${roomCode}.`, 'success');
+  });
+
+  socket.on('audience-queue-updated', ({ queue }) => {
+    renderAudienceUpvoteQueue(queue || []);
   });
 
   socket.on('speaker-changed', ({ activeSpeaker }) => {
@@ -605,9 +756,14 @@
     showToast(reason || 'Your request was dismissed.', 'warn');
   });
 
-  socket.on('mic-approved', ({ timeLimitSec } = {}) => {
+  socket.on('mic-approved', ({ timeLimitSec, reconnected } = {}) => {
     setQueueUI(false);
-    showToast('Microphone approved! Tap Activate Microphone to connect.', 'success');
+    showToast(
+      reconnected
+        ? 'Reconnected! Your microphone turn is still active.'
+        : 'Microphone approved! Tap Activate Microphone to connect.',
+      'success'
+    );
     prepareMicActivationScreen();
     startAudienceTimer(Number(timeLimitSec) || 0);
   });
@@ -670,6 +826,9 @@
     localStorage.setItem('pocketmic_last_name', enteredName);
     localStorage.setItem('pocketmic_last_email', enteredEmail);
 
+    userName = enteredName;
+    userEmail = enteredEmail;
+    userPasscode = passcode;
     joinSubmitBtn.disabled = true;
     socket.emit('join-room', {
       roomCode: enteredCode,
@@ -679,6 +838,10 @@
       clientId,
     });
   });
+
+  if (precheckMicBtn) {
+    precheckMicBtn.addEventListener('click', runPrecheckMicTest);
+  }
 
   const savedName = localStorage.getItem('pocketmic_last_name');
   const savedEmail = localStorage.getItem('pocketmic_last_email');

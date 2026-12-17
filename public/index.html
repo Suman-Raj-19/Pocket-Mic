@@ -3,8 +3,108 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PocketMic — Wireless Auditorium Microphone Platform</title>
+  <title>PocketMic — Wireless Auditorium Microphone &amp; Team Walkie-Talkie</title>
+  <meta name="description" content="Turn every audience smartphone into a moderated stage microphone with real-time Voice Clarity DSP, crowd Q&A upvoting, projector display, and 10-person team walkie-talkie." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="PocketMic" />
+  <meta property="og:title" content="PocketMic — Every Phone in the Room, One Stage Microphone" />
+  <meta property="og:description" content="Zero-install WebRTC wireless auditorium mic, hands-free host voice commands, 10-team walkie-talkie, and offline local-HTTPS support." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="PocketMic — Wireless Stage Microphone SaaS" />
+  <meta name="twitter:description" content="Zero-install wireless auditorium audio, Q&A upvoting, co-host moderation, and team walkie-talkie." />
+  <meta name="theme-color" content="#09090b" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    .showcase-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      padding: 4px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+    }
+
+    .showcase-tab {
+      padding: 7px 6px;
+      border-radius: 7px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      text-align: center;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+
+    .showcase-tab.active {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+    }
+
+    .usecase-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .faq-item {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 14px 18px;
+    }
+
+    .faq-item summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.94rem;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .faq-item p {
+      margin: 10px 0 0;
+      color: var(--text-secondary);
+      font-size: 0.88rem;
+      line-height: 1.55;
+    }
+
+    .saas-footer {
+      border-top: 1px solid var(--border-subtle);
+      padding-top: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 0.84rem;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 900px) {
+      .usecase-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 560px) {
+      .usecase-grid,
+      .showcase-tabs {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+  </style>
 </head>
 <body>
   <main class="landing-shell">
@@ -21,8 +121,10 @@
       </a>
 
       <div class="saas-nav-links">
-        <a href="#features" class="saas-nav-link">Audio Engine</a>
+        <a href="#features" class="saas-nav-link">Features</a>
+        <a href="#use-cases" class="saas-nav-link">Use Cases</a>
         <a href="#pricing" class="saas-nav-link">Plans</a>
+        <a href="#faq" class="saas-nav-link">FAQ</a>
         <a id="nav-auth-link" href="/login.html" class="saas-nav-link">Sign in</a>
         <a href="/dashboard.html" class="btn btn-primary btn-sm">Open Console</a>
       </div>
@@ -32,17 +134,16 @@
       <div class="hero-copy">
         <span class="hero-eyebrow">
           <span class="pulse-dot" style="color: var(--accent-emerald);"></span>
-          Zero-install WebRTC stage audio
+          Built for auditoriums, hackathons &amp; live teams
         </span>
-        <h1>Turn every audience phone into a moderated stage mic.</h1>
+        <h1>Every phone in the room, one studio stage mic.</h1>
         <p>
-          Skip passing handheld mics down crowded aisles. Attendees scan a QR code, join a moderated queue,
-          and speak directly through your hall speakers with real-time voice clarity DSP and echo gating.
+          Replace handheld runners in seconds. Attendees scan a QR code, upvote questions, and speak directly through hall speakers with Voice Clarity DSP — or switch to 10-person 2-way Walkie-Talkie mode.
         </p>
 
         <div class="hero-actions">
-          <a href="/dashboard.html" class="btn btn-primary btn-lg">Create Event Room</a>
-          <a href="/host.html" class="btn btn-ghost btn-lg">Quick Stage Session</a>
+          <a href="/dashboard.html" class="btn btn-primary btn-lg">Open Organizer Console</a>
+          <a href="/login.html" class="btn btn-ghost btn-lg">Request Event Access</a>
         </div>
 
         <form id="join-code-form" class="quick-join-inline">
@@ -60,49 +161,87 @@
         </form>
       </div>
 
-      <div class="console-preview-card" aria-label="Stage Console Preview">
-        <div class="preview-topbar">
-          <span class="mono">STAGE CONSOLE · KEYNOTE-01</span>
-          <span class="badge badge-live"><span class="pulse-dot"></span> On Air</span>
+      <div class="console-preview-card" aria-label="Interactive Product Preview">
+        <div class="showcase-tabs" role="tablist">
+          <button class="showcase-tab active" type="button" data-preview="stage">Stage Desk</button>
+          <button class="showcase-tab" type="button" data-preview="mobile">Mobile Mic</button>
+          <button class="showcase-tab" type="button" data-preview="walkie">Walkie-Talkie</button>
+          <button class="showcase-tab" type="button" data-preview="projector">Projector</button>
         </div>
 
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
-          <div>
-            <div style="font-size: 0.76rem; color: var(--text-muted);">Active Speaker</div>
-            <div style="font-weight: 700; font-size: 1.1rem;">Ananya Sharma</div>
-            <div style="font-size: 0.82rem; color: var(--text-secondary);">Question on distributed scaling</div>
+        <div id="preview-stage" class="preview-pane" style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="preview-topbar">
+            <span class="mono">STAGE DESK · KEYNOTE-01</span>
+            <span class="badge badge-live"><span class="pulse-dot"></span> On Air</span>
           </div>
-          <span class="badge badge-cyan mono">00:48</span>
-        </div>
-
-        <div class="preview-bars" aria-hidden="true">
-          <span style="height: 30%;"></span>
-          <span style="height: 55%;"></span>
-          <span style="height: 80%;"></span>
-          <span style="height: 95%;"></span>
-          <span style="height: 70%;"></span>
-          <span style="height: 85%;"></span>
-          <span style="height: 60%;"></span>
-          <span style="height: 45%;"></span>
-          <span style="height: 75%;"></span>
-          <span style="height: 90%;"></span>
-          <span style="height: 50%;"></span>
-          <span style="height: 35%;"></span>
-          <span style="height: 65%;"></span>
-          <span style="height: 40%;"></span>
-        </div>
-
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          <div style="font-size: 0.74rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em;">
-            Up Next in Queue
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+            <div>
+              <div style="font-size: 0.74rem; color: var(--text-muted);">Active Speaker</div>
+              <div style="font-weight: 700; font-size: 1.05rem;">Ananya Sharma (ananya@college.edu)</div>
+              <div style="font-size: 0.8rem; color: var(--text-secondary);">Question on distributed scaling · Voice approved</div>
+            </div>
+            <span class="badge badge-cyan mono">00:48</span>
+          </div>
+          <div class="preview-bars" aria-hidden="true">
+            <span style="height: 30%;"></span><span style="height: 55%;"></span><span style="height: 80%;"></span>
+            <span style="height: 95%;"></span><span style="height: 70%;"></span><span style="height: 85%;"></span>
+            <span style="height: 60%;"></span><span style="height: 45%;"></span><span style="height: 75%;"></span>
+            <span style="height: 90%;"></span><span style="height: 50%;"></span><span style="height: 65%;"></span>
           </div>
           <div class="preview-queue-row">
-            <span><strong>1.</strong> Rohan Verma — Pricing &amp; Campus Plan</span>
-            <span class="badge badge-idle">Waiting</span>
+            <span><strong>1.</strong> Rohan Verma — Campus Pricing</span>
+            <span class="badge badge-live mono">▲ 14</span>
           </div>
           <div class="preview-queue-row">
             <span><strong>2.</strong> Meera Nair — Live Demo Feedback</span>
-            <span class="badge badge-idle">Waiting</span>
+            <span class="badge badge-idle mono">▲ 6</span>
+          </div>
+        </div>
+
+        <div id="preview-mobile" class="preview-pane hidden" style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="preview-topbar">
+            <span class="mono">MOBILE SPEAKER · PTT</span>
+            <span class="badge badge-live">Connected</span>
+          </div>
+          <div style="text-align: center; padding: 14px 10px;">
+            <div style="width: 96px; height: 96px; margin: 0 auto 12px; border-radius: 50%; background: var(--accent-emerald); color: #022c22; display: grid; place-items: center; font-weight: 800; font-size: 0.85rem;">
+              HOLD TO TALK
+            </div>
+            <div style="font-size: 0.88rem; font-weight: 600;">Push-to-Talk &amp; Pre-Mic Check</div>
+            <div style="font-size: 0.8rem; color: var(--text-secondary);">Zero feedback playback + Screen Wake Lock keeps phone awake.</div>
+          </div>
+        </div>
+
+        <div id="preview-walkie" class="preview-pane hidden" style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="preview-topbar">
+            <span class="mono">TEAM CHANNEL · 6 / 10 LIVE</span>
+            <span class="badge badge-live"><span class="pulse-dot"></span> Half-Duplex</span>
+          </div>
+          <div class="preview-queue-row">
+            <span><strong>Mentor - Priya</strong> (Table 4 Help)</span>
+            <span class="badge badge-live">Transmitting</span>
+          </div>
+          <div class="preview-queue-row">
+            <span><strong>Host Talkback</strong> (2-Way Reply)</span>
+            <span class="badge badge-idle">Standby</span>
+          </div>
+          <div style="font-size: 0.82rem; color: var(--text-secondary);">
+            Up to 10 mentors or volunteers talk and listen in real time with Roger Beep &amp; live help queue visibility.
+          </div>
+        </div>
+
+        <div id="preview-projector" class="preview-pane hidden" style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="preview-topbar">
+            <span class="mono">PROJECTOR DISPLAY · FULLSCREEN</span>
+            <span class="badge badge-cyan">184 Connected</span>
+          </div>
+          <div style="padding: 14px; background: var(--bg-input); border-radius: var(--radius-md); border: 1px solid var(--border-subtle); text-align: center;">
+            <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Now Speaking</div>
+            <div style="font-size: 1.35rem; font-weight: 700; margin: 4px 0;">Ananya Sharma</div>
+            <div class="mono" style="font-size: 0.82rem; color: var(--accent-emerald);">SCAN QR · ROOM CODE: KEYN01</div>
+          </div>
+          <div style="font-size: 0.82rem; color: var(--text-secondary);">
+            Clean auditorium projector screen hides moderator controls and attendee emails while showing live speaker &amp; QR.
           </div>
         </div>
       </div>
@@ -110,23 +249,48 @@
 
     <section id="features" class="feature-strip">
       <div class="feature-pill">
-        <strong>Broadcast Voice DSP</strong>
-        <span>24 dB/oct rumble cut, 2.3 kHz vocal presence boost, brickwall limiter, and adaptive room noise gate keep speech crisp over crowd noise.</span>
+        <strong>Broadcast Voice Clarity DSP</strong>
+        <span>24 dB/oct rumble cut, 2.3 kHz vocal presence boost, brickwall limiter, and room-calibrated noise gate cut crowd noise and echo.</span>
       </div>
       <div class="feature-pill">
-        <strong>Strict Single-Mic Control</strong>
-        <span>Only one attendee transmits at a time. Approve, prioritize, auto-time, or cut any microphone from the stage desk in one click.</span>
+        <strong>Hands-Free Voice Commands</strong>
+        <span>Say &ldquo;Allow mic Rahul&rdquo;, &ldquo;Allow next&rdquo;, or &ldquo;Cut mic&rdquo; directly at the desk to manage large Q&amp;A queues effortlessly.</span>
       </div>
       <div class="feature-pill">
-        <strong>Persistent Rooms &amp; Analytics</strong>
-        <span>Save recurring auditorium rooms with optional PIN locks, track peak attendance, and review post-event speaker logs.</span>
+        <strong>Online Cloud + Offline Local-HTTPS</strong>
+        <span>Run over 4G/5G/Wi-Fi in the cloud, or launch <code>npm run start:offline</code> for zero-internet local LAN venues.</span>
+      </div>
+    </section>
+
+    <section id="use-cases">
+      <div class="pricing-header">
+        <h2>Designed for every live room</h2>
+        <p>One platform from 30-seat classrooms to 2,000-person tech summits.</p>
+      </div>
+      <div class="usecase-grid">
+        <article class="card">
+          <strong style="display: block; margin-bottom: 6px;">Hackathons</strong>
+          <p style="margin: 0; font-size: 0.85rem; color: var(--text-secondary);">10 mentors listen and coordinate over 2-way Walkie-Talkie while teams raise hands by table number.</p>
+        </article>
+        <article class="card">
+          <strong style="display: block; margin-bottom: 6px;">College Auditoriums</strong>
+          <p style="margin: 0; font-size: 0.85rem; color: var(--text-secondary);">Projector Stage Display shows QR + live speaker while students ask questions from any row.</p>
+        </article>
+        <article class="card">
+          <strong style="display: block; margin-bottom: 6px;">Town Halls &amp; Panels</strong>
+          <p style="margin: 0; font-size: 0.85rem; color: var(--text-secondary);">Crowd upvoting brings the highest-demand questions to the top with configurable speaker timers.</p>
+        </article>
+        <article class="card">
+          <strong style="display: block; margin-bottom: 6px;">Workshops &amp; Classes</strong>
+          <p style="margin: 0; font-size: 0.85rem; color: var(--text-secondary);">Simple Mode hides complex audio knobs so any faculty member can run Q&amp;A in 30 seconds.</p>
+        </article>
       </div>
     </section>
 
     <section id="pricing" class="pricing-section">
       <div class="pricing-header">
         <h2>Simple plans for classrooms to conferences</h2>
-        <p>Start free for live sessions and scale capacity as your events grow.</p>
+        <p>Start free with admin-approved organizer access and scale capacity as your events grow.</p>
       </div>
 
       <div class="pricing-grid">
@@ -134,12 +298,12 @@
           <div>
             <span class="badge badge-idle" style="margin-bottom: 12px;">Starter</span>
             <h3 style="margin: 0 0 6px; font-size: 1.15rem;">Free</h3>
-            <div class="pricing-price">\$0 <span>/ month</span></div>
+            <div class="pricing-price">$0 <span>/ month</span></div>
             <ul class="pricing-list" style="margin-top: 14px;">
               <li>Up to 200 concurrent attendees</li>
               <li>5 persistent event rooms</li>
-              <li>Studio Voice Clarity DSP &amp; Noise Gate</li>
-              <li>QR join &amp; Push-to-Talk mobile app</li>
+              <li>Voice Clarity DSP, Upvoting &amp; CSV Export</li>
+              <li>Projector Stage Display &amp; Co-Host link</li>
             </ul>
           </div>
           <a href="/login.html" class="btn btn-ghost">Get Started</a>
@@ -149,7 +313,7 @@
           <div>
             <span class="badge badge-live" style="margin-bottom: 12px;">Recommended</span>
             <h3 style="margin: 0 0 6px; font-size: 1.15rem;">Auditorium Pro</h3>
-            <div class="pricing-price">\$19 <span>/ month</span></div>
+            <div class="pricing-price">$19 <span>/ month</span></div>
             <ul class="pricing-list" style="margin-top: 14px;">
               <li>Up to 2,000 concurrent attendees</li>
               <li>50 persistent event rooms</li>
@@ -168,14 +332,48 @@
             <ul class="pricing-list" style="margin-top: 14px;">
               <li>10,000+ concurrent attendees</li>
               <li>Redis cluster + multi-region TURN</li>
-              <li>Custom domain &amp; team moderation</li>
-              <li>Dedicated event support</li>
+              <li>24h / 7-day Hackathon Passes</li>
+              <li>Dedicated onboarding &amp; SLA</li>
             </ul>
           </div>
-          <a href="/login.html" class="btn btn-ghost">Contact Sales</a>
+          <a href="/login.html" class="btn btn-ghost">Request Access</a>
         </article>
       </div>
     </section>
+
+    <section id="faq">
+      <div class="pricing-header">
+        <h2>Frequently asked questions</h2>
+      </div>
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>Do attendees need to install any mobile app?</summary>
+          <p>No. Attendees scan the QR code and join straight from Chrome or Safari on Android or iPhone.</p>
+        </details>
+        <details class="faq-item">
+          <summary>How does PocketMic prevent loudspeaker echo and surrounding crowd noise?</summary>
+          <p>PocketMic combines Push-to-Talk track gating, a 24 dB/oct high-pass rumble filter, a +6 dB vocal presence boost, brickwall limiting, and an auto-calibrating room noise gate with presets for noisy crowds and same-room testing.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Can we use it without internet or across a large campus?</summary>
+          <p>Yes. Over 4G/5G or campus Wi-Fi it works across any distance, and for zero-internet venues you can run <code>npm run start:offline</code> with built-in local HTTPS and automatic LAN QR generation.</p>
+        </details>
+        <details class="faq-item">
+          <summary>How do hackathon organizers get workspace access?</summary>
+          <p>Organizers create an account on the Sign In page and receive approval or a timed event pass from the PocketMic Admin Panel, keeping platform control strictly with the administrator.</p>
+        </details>
+      </div>
+    </section>
+
+    <footer class="saas-footer">
+      <div>© 2026 PocketMic. Built for live stages &amp; hackathons.</div>
+      <div style="display: flex; gap: 18px; flex-wrap: wrap;">
+        <a href="/privacy.html" class="saas-nav-link">Privacy</a>
+        <a href="/terms.html" class="saas-nav-link">Terms</a>
+        <a href="/login.html" class="saas-nav-link">Organizer Sign In</a>
+        <a href="/dashboard.html" class="saas-nav-link">Dashboard</a>
+      </div>
+    </footer>
   </main>
 
   <div id="toast-container"></div>
@@ -192,6 +390,16 @@
         setTimeout(() => toast.remove(), 6000);
         window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
       }
+
+      const tabs = document.querySelectorAll('.showcase-tab');
+      const panes = document.querySelectorAll('.preview-pane');
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const target = `preview-${tab.dataset.preview}`;
+          tabs.forEach((t) => t.classList.toggle('active', t === tab));
+          panes.forEach((p) => p.classList.toggle('hidden', p.id !== target));
+        });
+      });
     })();
 
     document.getElementById('join-code-form').addEventListener('submit', (e) => {

@@ -64,6 +64,8 @@
   const applyBaseUrlBtn = document.getElementById('apply-base-url-btn');
 
   const queueCountBadge = document.getElementById('queue-count-badge');
+  const sortQueueBtn = document.getElementById('sort-queue-btn');
+  const hostModeToggleBtn = document.getElementById('host-mode-toggle');
   const moderatorCountBadge = document.getElementById('moderator-count-badge');
   const moderatorUrlInput = document.getElementById('moderator-url-input');
   const copyModeratorBtn = document.getElementById('copy-moderator-btn');
@@ -87,6 +89,7 @@
   let speakerTimeLimitSec = 0;
   let customBaseUrl = window.location.origin;
   let currentQueue = [];
+  let sortByUpvotes = false;
   let activeSpeaker = null;
   let speakerCountdownInterval = null;
   const backstagePeers = new Map();
@@ -342,6 +345,7 @@
   }
 
   async function unlockStageAudio() {
+    window.PocketMicWakeLock?.enable();
     try {
       setupAudioNodes();
       if (audioContext.state === 'suspended') {
@@ -1111,7 +1115,11 @@
       return;
     }
 
-    currentQueue.forEach((item, index) => {
+    const displayQueue = sortByUpvotes
+      ? [...currentQueue].sort((a, b) => (b.upvotes || 0) - (a.upvotes || 0))
+      : currentQueue;
+
+    displayQueue.forEach((item, index) => {
       const card = document.createElement('div');
       card.className = 'queue-item';
 
@@ -1140,13 +1148,26 @@
 
       info.appendChild(topicEl);
 
+      const rightMeta = document.createElement('div');
+      rightMeta.style.display = 'flex';
+      rightMeta.style.alignItems = 'center';
+      rightMeta.style.gap = '6px';
+
+      if ((item.upvotes || 0) > 0) {
+        const voteBadge = document.createElement('span');
+        voteBadge.className = 'badge badge-live mono';
+        voteBadge.textContent = `▲ ${item.upvotes}`;
+        rightMeta.appendChild(voteBadge);
+      }
+
       const timeEl = document.createElement('span');
       timeEl.className = 'queue-item-time';
       timeEl.dataset.requestedAt = String(item.requestedAt);
       timeEl.textContent = formatWaitTime(item.requestedAt);
+      rightMeta.appendChild(timeEl);
 
       topRow.appendChild(info);
-      topRow.appendChild(timeEl);
+      topRow.appendChild(rightMeta);
 
       const actions = document.createElement('div');
       actions.className = 'queue-actions';
@@ -1719,6 +1740,30 @@
 
   if (voiceCmdBtn) {
     voiceCmdBtn.addEventListener('click', toggleVoiceCommands);
+  }
+
+  if (sortQueueBtn) {
+    sortQueueBtn.addEventListener('click', () => {
+      sortByUpvotes = !sortByUpvotes;
+      sortQueueBtn.textContent = sortByUpvotes ? 'Sort: Top Votes' : 'Sort: Queue';
+      renderQueue();
+    });
+  }
+
+  function applyHostViewMode(isSimple) {
+    document.body.classList.toggle('simple-mode', isSimple);
+    if (hostModeToggleBtn) {
+      hostModeToggleBtn.textContent = isSimple ? 'Pro Audio View' : 'Simple View';
+    }
+    localStorage.setItem('pocketmic_host_simple_mode', isSimple ? '1' : '0');
+  }
+
+  if (hostModeToggleBtn) {
+    const savedSimple = localStorage.getItem('pocketmic_host_simple_mode') === '1';
+    applyHostViewMode(savedSimple);
+    hostModeToggleBtn.addEventListener('click', () => {
+      applyHostViewMode(!document.body.classList.contains('simple-mode'));
+    });
   }
 
   window.addEventListener('resize', resizeCanvas);
