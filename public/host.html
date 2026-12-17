@@ -256,9 +256,16 @@
             </div>
           </div>
 
-          <div class="join-url-row" style="margin-bottom: 12px;">
+          <div class="join-url-row" style="margin-bottom: 10px;">
             <input id="moderator-url-input" class="text-input" type="text" readonly placeholder="Co-Host Moderator Link" />
             <button id="copy-moderator-btn" class="btn btn-ghost btn-sm" type="button">Copy Co-Host</button>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; margin-bottom: 12px; border-radius: 10px; background: var(--bg-input); border: 1px solid var(--border-subtle); flex-wrap: wrap;">
+            <button id="voice-cmd-btn" class="switch-btn btn-sm" type="button">Voice Commands: OFF</button>
+            <span id="voice-cmd-status" style="font-size: 0.78rem; color: var(--text-secondary);">
+              Say &ldquo;Allow mic [Name]&rdquo;, &ldquo;Allow next&rdquo;, or &ldquo;Cut mic&rdquo;
+            </span>
           </div>
 
           <div id="queue-list" class="queue-list">

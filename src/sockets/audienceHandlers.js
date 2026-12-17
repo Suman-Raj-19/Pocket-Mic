@@ -3,6 +3,8 @@ const eventService = require('../services/eventService');
 const {
   normalizeRoomCode,
   sanitizeText,
+  sanitizeEmail,
+  isValidEmail,
   emitQueueUpdates,
   emitAudienceCount,
   clearActiveSpeaker,
@@ -12,9 +14,10 @@ const RAISE_HAND_COOLDOWN_MS = 2000;
 
 function registerAudienceHandlers(io, socket) {
   // Audience member joins an existing room (supports optional PIN + capacity + ban checks)
-  socket.on('join-room', async ({ roomCode: rawCode, name: rawName, passcode, clientId: rawClientId } = {}) => {
+  socket.on('join-room', async ({ roomCode: rawCode, name: rawName, email: rawEmail, passcode, clientId: rawClientId } = {}) => {
     const roomCode = normalizeRoomCode(rawCode);
     const name = sanitizeText(rawName, 40);
+    const email = sanitizeEmail(rawEmail);
     const clientId = sanitizeText(rawClientId, 64) || socket.id;
 
     if (!roomCode) {
@@ -30,6 +33,11 @@ function registerAudienceHandlers(io, socket) {
 
     if (!name) {
       socket.emit('join-error', { message: 'Please enter your name before joining.' });
+      return;
+    }
+
+    if (!email || !isValidEmail(email)) {
+      socket.emit('join-error', { message: 'Please enter a valid email address.' });
       return;
     }
 
@@ -60,12 +68,13 @@ function registerAudienceHandlers(io, socket) {
     }
 
     socket.join(roomCode);
-    socket.data = { roomCode, role: 'audience', name, clientId };
+    socket.data = { roomCode, role: 'audience', name, email, clientId };
 
     room.connectedAudience.set(socket.id, {
       socketId: socket.id,
       clientId,
       name,
+      email,
       joinedAt: Date.now(),
     });
 
@@ -81,6 +90,7 @@ function registerAudienceHandlers(io, socket) {
       roomCode,
       eventTitle: room.title,
       name,
+      email,
       activeSpeaker: room.activeSpeaker
         ? {
             name: room.activeSpeaker.name,
@@ -123,12 +133,14 @@ function registerAudienceHandlers(io, socket) {
     socket.data.lastRaiseAt = now;
     const member = room.connectedAudience.get(socket.id);
     const name = sanitizeText(rawName, 40) || member?.name || socket.data?.name || 'Audience Member';
+    const email = member?.email || socket.data?.email || '';
     const topic = sanitizeText(rawTopic, 100) || 'General question';
 
     room.queue.push({
       socketId: socket.id,
       clientId: member?.clientId || socket.data?.clientId || socket.id,
       name,
+      email,
       topic,
       requestedAt: now,
       priority: 0,

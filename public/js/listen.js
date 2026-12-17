@@ -408,7 +408,9 @@
 
       const nameEl = document.createElement('div');
       nameEl.className = 'queue-item-name';
-      nameEl.textContent = `${index + 1}. ${item.name}`;
+      nameEl.textContent = item.email
+        ? `${index + 1}. ${item.name} · ${item.email}`
+        : `${index + 1}. ${item.name}`;
 
       const topicEl = document.createElement('div');
       topicEl.className = 'queue-item-topic';

@@ -24,6 +24,7 @@
 
   const joinForm = document.getElementById('join-form');
   const nameInput = document.getElementById('audience-name');
+  const emailInput = document.getElementById('audience-email');
   const roomCodeInput = document.getElementById('audience-room-code');
   const publicEventPreview = document.getElementById('public-event-preview');
   const passcodeWrap = document.getElementById('passcode-wrap');
@@ -566,14 +567,14 @@
     showToast(message || 'Action failed.', 'error');
   });
 
-  socket.on('joined-room', ({ roomCode: joinedCode, name, activeSpeaker }) => {
+  socket.on('joined-room', ({ roomCode: joinedCode, name, email, activeSpeaker }) => {
     roomCode = joinedCode;
     userName = name;
     joinSubmitBtn.disabled = false;
 
     roomPill.textContent = `Room ${roomCode}`;
     roomPill.className = 'badge badge-cyan';
-    displayUserNameEl.textContent = userName;
+    displayUserNameEl.textContent = email ? `${userName} (${email})` : userName;
 
     updateSpeakerBanner(activeSpeaker);
     setQueueUI(false);
@@ -661,18 +662,28 @@
   joinForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const enteredName = nameInput.value.trim();
+    const enteredEmail = emailInput ? emailInput.value.trim().toLowerCase() : '';
     const enteredCode = roomCodeInput.value.trim().toUpperCase();
     const passcode = passcodeInput ? passcodeInput.value.trim() : '';
-    if (!enteredName || !enteredCode) return;
+    if (!enteredName || !enteredEmail || !enteredCode) return;
+
+    localStorage.setItem('pocketmic_last_name', enteredName);
+    localStorage.setItem('pocketmic_last_email', enteredEmail);
 
     joinSubmitBtn.disabled = true;
     socket.emit('join-room', {
       roomCode: enteredCode,
       name: enteredName,
+      email: enteredEmail,
       passcode,
       clientId,
     });
   });
+
+  const savedName = localStorage.getItem('pocketmic_last_name');
+  const savedEmail = localStorage.getItem('pocketmic_last_email');
+  if (savedName && nameInput && !nameInput.value) nameInput.value = savedName;
+  if (savedEmail && emailInput && !emailInput.value) emailInput.value = savedEmail;
 
   roomCodeInput.addEventListener('input', () => {
     inspectPublicRoom(roomCodeInput.value);

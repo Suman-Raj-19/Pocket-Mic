@@ -67,6 +67,8 @@
   const moderatorCountBadge = document.getElementById('moderator-count-badge');
   const moderatorUrlInput = document.getElementById('moderator-url-input');
   const copyModeratorBtn = document.getElementById('copy-moderator-btn');
+  const voiceCmdBtn = document.getElementById('voice-cmd-btn');
+  const voiceCmdStatus = document.getElementById('voice-cmd-status');
   const openStageDisplayBtn = document.getElementById('open-stage-display-btn');
   const queueListEl = document.getElementById('queue-list');
   const backstageCountBadge = document.getElementById('backstage-count-badge');
@@ -1081,7 +1083,9 @@
 
     stageLiveBadge.textContent = 'Speaker On Air';
     stageLiveBadge.className = 'badge badge-live';
-    activeSpeakerNameEl.textContent = activeSpeaker.name;
+    activeSpeakerNameEl.textContent = activeSpeaker.email
+      ? `${activeSpeaker.name} (${activeSpeaker.email})`
+      : activeSpeaker.name;
     activeSpeakerTopicEl.textContent = activeSpeaker.topic || 'Live question';
     cutMicBtn.disabled = false;
 
@@ -1119,11 +1123,21 @@
       nameEl.className = 'queue-item-name';
       nameEl.textContent = `${index + 1}. ${item.name}`;
 
+      info.appendChild(nameEl);
+
+      if (item.email) {
+        const emailEl = document.createElement('div');
+        emailEl.className = 'mono';
+        emailEl.style.fontSize = '0.75rem';
+        emailEl.style.color = 'var(--text-muted)';
+        emailEl.textContent = item.email;
+        info.appendChild(emailEl);
+      }
+
       const topicEl = document.createElement('div');
       topicEl.className = 'queue-item-topic';
       topicEl.textContent = item.topic || 'General question';
 
-      info.appendChild(nameEl);
       info.appendChild(topicEl);
 
       const timeEl = document.createElement('span');
@@ -1515,6 +1529,188 @@
       showToast('Enter a valid URL starting with https:// or http://', 'error');
     }
   });
+
+  // ========================
+  // Hands-Free Voice Commands ("Allow mic <Name>")
+  // ========================
+  let speechRecognition = null;
+  let voiceControlEnabled = false;
+
+  function levenshtein(a, b) {
+    const m = a.length;
+    const n = b.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = 0; i <= m; i += 1) dp[i][0] = i;
+    for (let j = 0; j <= n; j += 1) dp[0][j] = j;
+    for (let i = 1; i <= m; i += 1) {
+      for (let j = 1; j <= n; j += 1) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      }
+    }
+    return dp[m][n];
+  }
+
+  function findQueueMatchesByVoice(rawQuery) {
+    const query = rawQuery.trim().toLowerCase();
+    if (!query || currentQueue.length === 0) return [];
+
+    // 1. Exact full-name or email-local match
+    const exact = currentQueue.filter((item) => {
+      const name = (item.name || '').trim().toLowerCase();
+      const emailLocal = (item.email || '').split('@')[0].toLowerCase();
+      return name === query || (emailLocal && emailLocal === query) || (item.email || '').toLowerCase() === query;
+    });
+    if (exact.length > 0) return exact;
+
+    // 2. Substring / word-token match (e.g., "rahul" or "rahul sharma")
+    const queryTokens = query.split(/\s+/).filter(Boolean);
+    const tokenMatches = currentQueue.filter((item) => {
+      const hay = `${item.name || ''} ${(item.email || '').split('@')[0]}`.toLowerCase();
+      return queryTokens.every((tok) => hay.includes(tok));
+    });
+    if (tokenMatches.length > 0) return tokenMatches;
+
+    // 3. Fuzzy edit-distance match on individual name tokens
+    const fuzzy = currentQueue.filter((item) => {
+      const words = `${item.name || ''} ${(item.email || '').split('@')[0]}`.toLowerCase().split(/[\s._-]+/);
+      return words.some((word) => {
+        if (!word || query.length < 3) return false;
+        const maxDist = query.length >= 6 ? 2 : 1;
+        return levenshtein(word, query) <= maxDist;
+      });
+    });
+    return fuzzy;
+  }
+
+  function approveQueueItem(item, viaVoice = false) {
+    if (!item || !roomCode) return;
+    unlockStageAudio();
+    socket.emit('host-approve-speaker', { roomCode, targetSocketId: item.socketId });
+    if (viaVoice) {
+      showToast(`Voice approved: ${item.name}${item.email ? ` (${item.email})` : ''}`, 'success');
+    }
+  }
+
+  function handleVoiceTranscript(rawTranscript) {
+    if (isHostTalking) return;
+    const text = rawTranscript.toLowerCase().replace(/[.,!?'"()]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!text) return;
+
+    if (voiceCmdStatus) {
+      voiceCmdStatus.textContent = `Heard: "${text}"`;
+    }
+
+    if (/\b(cut mic|stop mic|mute speaker|end turn|cut the mic)\b/.test(text)) {
+      if (roomCode && activeSpeaker) {
+        socket.emit('host-revoke-speaker', { roomCode });
+        teardownPeer();
+        showToast('Voice command: Cut mic.', 'info');
+      }
+      return;
+    }
+
+    if (/\b(allow next|next speaker|allow first|approve next)\b/.test(text)) {
+      if (currentQueue.length > 0) {
+        approveQueueItem(currentQueue[0], true);
+      } else {
+        showToast('Voice command: Queue is empty.', 'warn');
+      }
+      return;
+    }
+
+    const allowMatch = text.match(
+      /(?:allow\s+(?:the\s+)?mic(?:\s+for|\s+to)?|allow\s+mike(?:\s+for|\s+to)?|approve\s+(?:the\s+)?mic(?:\s+for|\s+to)?|give\s+mic\s+to|open\s+mic(?:\s+for|\s+to)?|allow|approve)\s+(.+)$/
+    );
+    if (!allowMatch || !allowMatch[1]) return;
+
+    const targetQuery = allowMatch[1].trim();
+    if (!targetQuery) return;
+
+    if (currentQueue.length === 0) {
+      showToast(`Queue is empty (heard "${targetQuery}").`, 'warn');
+      return;
+    }
+
+    const matches = findQueueMatchesByVoice(targetQuery);
+    if (matches.length === 1) {
+      approveQueueItem(matches[0], true);
+    } else if (matches.length > 1) {
+      showToast(
+        `Multiple people match "${targetQuery}". Say full name or email prefix.`,
+        'warn'
+      );
+    } else {
+      showToast(`No queued speaker found matching "${targetQuery}".`, 'warn');
+    }
+  }
+
+  function toggleVoiceCommands() {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast('Voice commands require Chrome, Edge, or Safari with SpeechRecognition support.', 'error');
+      return;
+    }
+
+    if (voiceControlEnabled) {
+      voiceControlEnabled = false;
+      try { speechRecognition?.stop(); } catch (_err) {}
+      voiceCmdBtn.textContent = 'Voice Commands: OFF';
+      voiceCmdBtn.classList.remove('active');
+      if (voiceCmdStatus) {
+        voiceCmdStatus.textContent = 'Say "Allow mic [Name]", "Allow next", or "Cut mic"';
+      }
+      return;
+    }
+
+    voiceControlEnabled = true;
+    voiceCmdBtn.textContent = 'Voice: Listening...';
+    voiceCmdBtn.classList.add('active');
+    if (voiceCmdStatus) {
+      voiceCmdStatus.textContent = 'Listening for "Allow mic [Name]"...';
+    }
+
+    if (!speechRecognition) {
+      speechRecognition = new SpeechRec();
+      speechRecognition.continuous = true;
+      speechRecognition.interimResults = false;
+      speechRecognition.lang = 'en-IN';
+
+      speechRecognition.onresult = (event) => {
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          if (event.results[i].isFinal) {
+            handleVoiceTranscript(event.results[i][0].transcript);
+          }
+        }
+      };
+
+      speechRecognition.onerror = (event) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          voiceControlEnabled = false;
+          voiceCmdBtn.textContent = 'Voice Commands: OFF';
+          voiceCmdBtn.classList.remove('active');
+          showToast('Microphone permission denied for Voice Commands.', 'error');
+        }
+      };
+
+      speechRecognition.onend = () => {
+        if (voiceControlEnabled) {
+          try { speechRecognition.start(); } catch (_err) {}
+        }
+      };
+    }
+
+    try {
+      speechRecognition.start();
+      showToast('Voice commands enabled. Say "Allow mic [Name]".', 'success');
+    } catch (_err) {
+      // ignore if already started
+    }
+  }
+
+  if (voiceCmdBtn) {
+    voiceCmdBtn.addEventListener('click', toggleVoiceCommands);
+  }
 
   window.addEventListener('resize', resizeCanvas);
 

@@ -86,7 +86,9 @@
       cutMicBtn.disabled = true;
       return;
     }
-    speakerNameEl.textContent = activeSpeaker.name;
+    speakerNameEl.textContent = activeSpeaker.email
+      ? `${activeSpeaker.name} (${activeSpeaker.email})`
+      : activeSpeaker.name;
     speakerTopicEl.textContent = activeSpeaker.topic || 'Live question';
     cutMicBtn.disabled = false;
 
@@ -122,7 +124,9 @@
       const info = document.createElement('div');
       const nameEl = document.createElement('div');
       nameEl.className = 'queue-item-name';
-      nameEl.textContent = `${index + 1}. ${item.name}`;
+      nameEl.textContent = item.email
+        ? `${index + 1}. ${item.name} · ${item.email}`
+        : `${index + 1}. ${item.name}`;
 
       const topicEl = document.createElement('div');
       topicEl.className = 'queue-item-topic';

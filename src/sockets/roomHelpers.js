@@ -14,6 +14,15 @@ function sanitizeText(value, maxLen = 80) {
   return value.trim().slice(0, maxLen);
 }
 
+function sanitizeEmail(value) {
+  if (typeof value !== 'string') return '';
+  return value.trim().toLowerCase().slice(0, 120);
+}
+
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
 function clearHostDisconnectTimer(roomCode) {
   const timer = hostDisconnectTimers.get(roomCode);
   if (timer) {
@@ -120,10 +129,13 @@ async function clearActiveSpeaker(io, room, reason = 'Microphone session ended.'
   broadcastActiveSpeaker(io, room);
 
   if (room.sessionId && room.eventId) {
+    const speakerLabel = previous.email
+      ? `${previous.name} (${previous.email})`
+      : previous.name;
     eventService.logQuestion({
       sessionId: room.sessionId,
       eventId: room.eventId,
-      speakerName: previous.name,
+      speakerName: speakerLabel,
       topic: previous.topic,
       status: logStatus,
       waitSeconds: previous.waitSeconds || 0,
@@ -152,6 +164,8 @@ module.exports = {
   speakerTimers,
   normalizeRoomCode,
   sanitizeText,
+  sanitizeEmail,
+  isValidEmail,
   clearHostDisconnectTimer,
   clearSpeakerTimer,
   emitQueueUpdates,

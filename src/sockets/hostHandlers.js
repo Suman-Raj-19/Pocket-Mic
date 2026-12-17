@@ -197,6 +197,7 @@ function registerHostHandlers(io, socket) {
       socketId: targetSocketId,
       clientId: member.clientId,
       name: member.name,
+      email: member.email || queueEntry?.email || '',
       topic,
       isTalking: false,
       approvedAt: Date.now(),
@@ -264,7 +265,7 @@ function registerHostHandlers(io, socket) {
         eventService.logQuestion({
           sessionId: room.sessionId,
           eventId: room.eventId,
-          speakerName: removed.name,
+          speakerName: removed.email ? `${removed.name} (${removed.email})` : removed.name,
           topic: removed.topic,
           status: 'dismissed',
           waitSeconds,
