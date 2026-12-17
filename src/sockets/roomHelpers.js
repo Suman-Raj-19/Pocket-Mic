@@ -35,11 +35,24 @@ function emitQueueUpdates(io, room) {
     queue: room.queue,
   });
 
+  io.to(`${room.roomCode}:backstage`).emit('queue-updated', {
+    queue: room.queue,
+  });
+
   room.queue.forEach((item, index) => {
     io.to(item.socketId).emit('queue-position', {
       position: index + 1,
       total: room.queue.length,
     });
+  });
+}
+
+function emitBackstageListeners(io, room) {
+  const listeners = Array.from((room.backstageListeners || new Map()).values());
+  io.to(room.hostSocketId).emit('backstage-updated', {
+    count: listeners.length,
+    max: room.maxBackstageListeners || 10,
+    listeners,
   });
 }
 
@@ -119,6 +132,7 @@ module.exports = {
   clearHostDisconnectTimer,
   clearSpeakerTimer,
   emitQueueUpdates,
+  emitBackstageListeners,
   emitAudienceCount,
   broadcastActiveSpeaker,
   clearActiveSpeaker,

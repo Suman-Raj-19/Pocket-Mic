@@ -60,6 +60,9 @@ function registerWebRtcHandlers(io, socket) {
       socketId: socket.id,
       isTalking: room.activeSpeaker.isTalking,
     });
+    io.to(`${room.roomCode}:backstage`).emit('speaker-ptt-status', {
+      isTalking: room.activeSpeaker.isTalking,
+    });
   });
 }
 

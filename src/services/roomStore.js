@@ -4,6 +4,7 @@ const { getRedisClient } = require('../config/redis');
 const ROOM_TTL_SECONDS = 60 * 60 * 24; // 24h
 const ROOM_KEY_PREFIX = 'pm:room:';
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MAX_BACKSTAGE_LISTENERS = 10;
 
 // Local process map (used directly when Redis is disabled, and as fast local cache for active sockets)
 const localRooms = new Map();
@@ -20,6 +21,10 @@ function generateToken() {
   return crypto.randomBytes(24).toString('hex');
 }
 
+function generateListenerKey() {
+  return crypto.randomBytes(5).toString('hex').toUpperCase();
+}
+
 function serializeRoom(room) {
   return JSON.stringify({
     roomCode: room.roomCode,
@@ -29,12 +34,15 @@ function serializeRoom(room) {
     title: room.title || 'Live Stage Room',
     hostSocketId: room.hostSocketId,
     hostToken: room.hostToken,
+    listenerKey: room.listenerKey,
+    maxBackstageListeners: room.maxBackstageListeners || MAX_BACKSTAGE_LISTENERS,
     hostDisconnectedAt: room.hostDisconnectedAt || null,
     maxAudience: room.maxAudience || 200,
     speakerTimeLimitSec: room.speakerTimeLimitSec || 0,
     hasPasscode: Boolean(room.passcodeHash),
     passcodeHash: room.passcodeHash || null,
     connectedAudience: Array.from(room.connectedAudience.entries()),
+    backstageListeners: Array.from((room.backstageListeners || new Map()).entries()),
     queue: room.queue || [],
     activeSpeaker: room.activeSpeaker || null,
     bannedClientIds: Array.from(room.bannedClientIds || []),
@@ -48,6 +56,7 @@ function deserializeRoom(raw) {
   return {
     ...data,
     connectedAudience: new Map(data.connectedAudience || []),
+    backstageListeners: new Map(data.backstageListeners || []),
     queue: Array.isArray(data.queue) ? data.queue : [],
     bannedClientIds: new Set(data.bannedClientIds || []),
     metrics: data.metrics || { peakAudience: 0, totalJoins: 0, totalQuestions: 0 },
@@ -65,6 +74,7 @@ function createRoomObject({
   speakerTimeLimitSec = 0,
   passcodeHash = null,
   hostToken = generateToken(),
+  listenerKey = generateListenerKey(),
 }) {
   return {
     roomCode,
@@ -74,12 +84,15 @@ function createRoomObject({
     title,
     hostSocketId,
     hostToken,
+    listenerKey,
+    maxBackstageListeners: MAX_BACKSTAGE_LISTENERS,
     hostDisconnectedAt: null,
     maxAudience,
     speakerTimeLimitSec,
     hasPasscode: Boolean(passcodeHash),
     passcodeHash,
     connectedAudience: new Map(),
+    backstageListeners: new Map(),
     queue: [],
     activeSpeaker: null,
     bannedClientIds: new Set(),
@@ -152,8 +165,10 @@ function getLocalRoomCount() {
 }
 
 module.exports = {
+  MAX_BACKSTAGE_LISTENERS,
   generateRoomCode,
   generateToken,
+  generateListenerKey,
   createRoomObject,
   getRoom,
   saveRoom,

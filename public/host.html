@@ -223,6 +223,26 @@
 
         <section class="card">
           <div class="section-header">
+            <h2 class="section-title">Backstage &amp; Moderator Audio</h2>
+            <span id="backstage-count-badge" class="badge badge-idle">0 / 10 Listening</span>
+          </div>
+
+          <p style="margin: 0 0 12px; font-size: 0.82rem; color: var(--text-secondary);">
+            Share this private monitor link with up to 10 mentors, moderators, or backstage coordinators to hear live questions on earphones (works even if Stage Speakers are muted).
+          </p>
+
+          <div class="join-url-row" style="margin-bottom: 10px;">
+            <input id="backstage-url-input" class="text-input" type="text" readonly />
+            <button id="copy-backstage-btn" class="btn btn-primary btn-sm" type="button">Copy Link</button>
+          </div>
+
+          <div id="backstage-list" class="queue-list" style="max-height: 180px;">
+            <div class="queue-empty" style="padding: 14px;">No backstage monitors connected yet.</div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-header">
             <h2 class="section-title">Speaker Queue</h2>
             <span id="queue-count-badge" class="badge badge-idle">0 Waiting</span>
           </div>

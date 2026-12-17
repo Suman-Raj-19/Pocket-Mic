@@ -2,8 +2,10 @@ const roomStore = require('../services/roomStore');
 const { registerHostHandlers, scheduleHostGraceTimeout } = require('./hostHandlers');
 const { registerAudienceHandlers } = require('./audienceHandlers');
 const { registerWebRtcHandlers } = require('./webrtcHandlers');
+const { registerBackstageHandlers } = require('./backstageHandlers');
 const {
   emitAudienceCount,
+  emitBackstageListeners,
   emitQueueUpdates,
   clearActiveSpeaker,
 } = require('./roomHelpers');
@@ -13,6 +15,7 @@ function attachSocketHandlers(io) {
     registerHostHandlers(io, socket);
     registerAudienceHandlers(io, socket);
     registerWebRtcHandlers(io, socket);
+    registerBackstageHandlers(io, socket);
 
     socket.on('disconnect', async () => {
       const roomCode = socket.data?.roomCode;
@@ -28,6 +31,17 @@ function attachSocketHandlers(io) {
           message: 'Host connection interrupted. Reconnecting...',
         });
         scheduleHostGraceTimeout(io, room);
+        return;
+      }
+
+      if (socket.data?.role === 'backstage') {
+        if (room.backstageListeners?.delete(socket.id)) {
+          await roomStore.saveRoom(room);
+          io.to(room.hostSocketId).emit('backstage-listener-left', {
+            listenerSocketId: socket.id,
+          });
+          emitBackstageListeners(io, room);
+        }
         return;
       }
 

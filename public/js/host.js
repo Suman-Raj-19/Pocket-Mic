@@ -64,17 +64,26 @@
 
   const queueCountBadge = document.getElementById('queue-count-badge');
   const queueListEl = document.getElementById('queue-list');
+  const backstageCountBadge = document.getElementById('backstage-count-badge');
+  const backstageUrlInput = document.getElementById('backstage-url-input');
+  const copyBackstageBtn = document.getElementById('copy-backstage-btn');
+  const backstageListEl = document.getElementById('backstage-list');
   const toastContainer = document.getElementById('toast-container');
 
   // Application State
   const socket = io();
   let roomCode = '';
   let hostToken = '';
+  let listenerKey = '';
+  let maxBackstageListeners = 10;
   let speakerTimeLimitSec = 0;
   let customBaseUrl = window.location.origin;
   let currentQueue = [];
   let activeSpeaker = null;
   let speakerCountdownInterval = null;
+  const backstagePeers = new Map();
+  const pendingBackstageListeners = new Set();
+  const pendingBackstageIce = new Map();
 
   // Web Audio DSP State
   let audioContext = null;
@@ -88,6 +97,8 @@
   let gateGainNode = null;
   let gainNode = null;
   let outputLimiter = null;
+  let backstageLimiter = null;
+  let backstageStreamDest = null;
   let analyser = null;
   let sourceNode = null;
   let masterGainValue = 1.8;
@@ -240,8 +251,17 @@
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.8;
 
+      // Independent backstage broadcast limiter + MediaStreamDestination (unaffected by Mute Stage)
+      backstageLimiter = audioContext.createDynamicsCompressor();
+      backstageLimiter.threshold.value = -2.0;
+      backstageLimiter.knee.value = 0;
+      backstageLimiter.ratio.value = 20;
+      backstageLimiter.attack.value = 0.001;
+      backstageLimiter.release.value = 0.08;
+      backstageStreamDest = audioContext.createMediaStreamDestination();
+
       // Wire studio DSP chain:
-      // Source -> HPF1 -> HPF2 -> VoicePresence -> LPF -> Preamp -> Compressor -> InputAnalyser -> Gate -> MasterGain -> Limiter -> Analyser -> Destination
+      // Source -> HPF1 -> HPF2 -> VoicePresence -> LPF -> Preamp -> Compressor -> InputAnalyser -> Gate -> [Stage + Backstage]
       highPassFilter.connect(highPassFilter2);
       highPassFilter2.connect(presenceFilter);
       presenceFilter.connect(lowPassFilter);
@@ -249,10 +269,16 @@
       preampGainNode.connect(compressor);
       compressor.connect(inputAnalyser);
       inputAnalyser.connect(gateGainNode);
+
+      // Stage speaker path
       gateGainNode.connect(gainNode);
       gainNode.connect(outputLimiter);
       outputLimiter.connect(analyser);
       analyser.connect(audioContext.destination);
+
+      // Backstage 10-listener path
+      gateGainNode.connect(backstageLimiter);
+      backstageLimiter.connect(backstageStreamDest);
     }
   }
 
@@ -304,6 +330,7 @@
       if (remoteStream && !sourceNode) {
         attachStreamToDsp(remoteStream);
       }
+      flushPendingBackstageListeners();
     } catch (err) {
       console.error('Failed to unlock AudioContext:', err);
       showToast('Could not initialize stage audio. Click Initialize Stage Audio again.', 'error');
@@ -338,6 +365,9 @@
         gateGainNode.gain.setTargetAtTime(1, audioContext.currentTime, 0.01);
       }
       sourceNode.connect(gainNode);
+      if (backstageLimiter) {
+        sourceNode.connect(backstageLimiter);
+      }
     }
   }
 
@@ -733,6 +763,125 @@
   }
 
   // ========================
+  // Backstage 10-Listener Relay
+  // ========================
+  function teardownBackstagePeer(listenerSocketId) {
+    const pc = backstagePeers.get(listenerSocketId);
+    if (pc) {
+      pc.onicecandidate = null;
+      pc.oniceconnectionstatechange = null;
+      try {
+        pc.close();
+      } catch (_err) {
+        // ignore
+      }
+      backstagePeers.delete(listenerSocketId);
+    }
+    pendingBackstageIce.delete(listenerSocketId);
+    pendingBackstageListeners.delete(listenerSocketId);
+  }
+
+  function teardownAllBackstagePeers() {
+    Array.from(backstagePeers.keys()).forEach(teardownBackstagePeer);
+    pendingBackstageListeners.clear();
+    pendingBackstageIce.clear();
+  }
+
+  async function connectBackstageListener(listenerSocketId) {
+    if (!listenerSocketId) return;
+    setupAudioNodes();
+
+    if (!backstageStreamDest || !backstageStreamDest.stream) {
+      pendingBackstageListeners.add(listenerSocketId);
+      return;
+    }
+
+    const track = backstageStreamDest.stream.getAudioTracks()[0];
+    if (!track) {
+      pendingBackstageListeners.add(listenerSocketId);
+      return;
+    }
+
+    teardownBackstagePeer(listenerSocketId);
+
+    try {
+      const pc = new RTCPeerConnection({ iceServers });
+      backstagePeers.set(listenerSocketId, pc);
+      pc.addTrack(track, backstageStreamDest.stream);
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          socket.emit('backstage-ice-candidate', {
+            roomCode,
+            targetSocketId: listenerSocketId,
+            candidate: event.candidate,
+          });
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+          teardownBackstagePeer(listenerSocketId);
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      socket.emit('backstage-webrtc-offer', {
+        roomCode,
+        targetSocketId: listenerSocketId,
+        offer: pc.localDescription || offer,
+      });
+    } catch (err) {
+      console.warn('Backstage WebRTC offer failed:', err);
+    }
+  }
+
+  function flushPendingBackstageListeners() {
+    if (!backstageStreamDest) return;
+    const ids = Array.from(pendingBackstageListeners);
+    pendingBackstageListeners.clear();
+    ids.forEach((id) => connectBackstageListener(id));
+  }
+
+  function renderBackstageList(count = 0, max = 10, listeners = []) {
+    if (!backstageCountBadge || !backstageListEl) return;
+    backstageCountBadge.textContent = `${count} / ${max} Listening`;
+    backstageCountBadge.className = count > 0 ? 'badge badge-live' : 'badge badge-idle';
+
+    backstageListEl.innerHTML = '';
+    if (!listeners || listeners.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'queue-empty';
+      empty.style.padding = '14px';
+      empty.textContent = 'No backstage monitors connected yet.';
+      backstageListEl.appendChild(empty);
+      return;
+    }
+
+    listeners.forEach((item) => {
+      const row = document.createElement('div');
+      row.className = 'preview-queue-row';
+
+      const nameEl = document.createElement('span');
+      nameEl.textContent = item.name || 'Backstage Team';
+
+      const kickBtn = document.createElement('button');
+      kickBtn.type = 'button';
+      kickBtn.className = 'btn btn-ghost btn-sm';
+      kickBtn.textContent = 'Remove';
+      kickBtn.addEventListener('click', () => {
+        socket.emit('host-kick-backstage', { roomCode, targetSocketId: item.socketId });
+      });
+
+      row.appendChild(nameEl);
+      row.appendChild(kickBtn);
+      backstageListEl.appendChild(row);
+    });
+  }
+
+  // ========================
   // QR Code & Room Helpers
   // ========================
   async function updateQrAndLink() {
@@ -740,6 +889,10 @@
     const cleanBase = customBaseUrl.replace(/\/+$/, '');
     const joinUrl = `${cleanBase}/audience.html?room=${encodeURIComponent(roomCode)}`;
     joinUrlInput.value = joinUrl;
+
+    if (backstageUrlInput && listenerKey) {
+      backstageUrlInput.value = `${cleanBase}/listen.html?room=${encodeURIComponent(roomCode)}&key=${encodeURIComponent(listenerKey)}`;
+    }
 
     try {
       const res = await fetch(`/api/qr?url=${encodeURIComponent(joinUrl)}`);
@@ -974,6 +1127,8 @@
   socket.on('room-created', ({
     roomCode: newCode,
     hostToken: newHostToken,
+    listenerKey: newListenerKey,
+    maxBackstageListeners: newMaxBackstage,
     title,
     speakerTimeLimitSec: limitSec,
     hasPasscode,
@@ -981,6 +1136,8 @@
   }) => {
     roomCode = newCode;
     hostToken = newHostToken || hostToken;
+    listenerKey = newListenerKey || listenerKey;
+    maxBackstageListeners = Number(newMaxBackstage) || 10;
     speakerTimeLimitSec = Number(limitSec) || 0;
 
     if (hostToken) {
@@ -998,7 +1155,9 @@
       currentQueue = [];
       activeSpeaker = null;
       teardownPeer();
+      teardownAllBackstagePeers();
       renderQueue();
+      renderBackstageList(0, maxBackstageListeners, []);
       renderActiveSpeakerUI();
     }
     updateQrAndLink();
@@ -1008,11 +1167,56 @@
   socket.on('room-ended', ({ message }) => {
     sessionStorage.removeItem(HOST_SESSION_KEY);
     teardownPeer();
+    teardownAllBackstagePeers();
     activeSpeaker = null;
     currentQueue = [];
     renderQueue();
+    renderBackstageList(0, maxBackstageListeners, []);
     renderActiveSpeakerUI();
     showToast(message || 'Session ended.', 'info');
+  });
+
+  socket.on('backstage-updated', ({ count, max, listeners }) => {
+    renderBackstageList(count, max, listeners);
+  });
+
+  socket.on('backstage-listener-joined', ({ listenerSocketId }) => {
+    connectBackstageListener(listenerSocketId);
+  });
+
+  socket.on('backstage-listener-left', ({ listenerSocketId }) => {
+    teardownBackstagePeer(listenerSocketId);
+  });
+
+  socket.on('backstage-webrtc-answer', async ({ fromSocketId, answer }) => {
+    const pc = backstagePeers.get(fromSocketId);
+    if (!pc || !answer) return;
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(answer));
+      const queued = pendingBackstageIce.get(fromSocketId) || [];
+      pendingBackstageIce.delete(fromSocketId);
+      for (const cand of queued) {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      }
+    } catch (err) {
+      console.warn('Backstage answer error:', err);
+    }
+  });
+
+  socket.on('backstage-ice-candidate', async ({ fromSocketId, candidate }) => {
+    if (!fromSocketId || !candidate) return;
+    const pc = backstagePeers.get(fromSocketId);
+    if (!pc || !pc.remoteDescription) {
+      const list = pendingBackstageIce.get(fromSocketId) || [];
+      list.push(candidate);
+      pendingBackstageIce.set(fromSocketId, list);
+      return;
+    }
+    try {
+      await pc.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch (err) {
+      console.warn('Backstage ICE error:', err);
+    }
   });
 
   socket.on('audience-updated', ({ count }) => {
@@ -1133,6 +1337,14 @@
   copyUrlBtn.addEventListener('click', () => {
     if (joinUrlInput.value) copyToClipboard(joinUrlInput.value, 'Join URL');
   });
+
+  if (copyBackstageBtn) {
+    copyBackstageBtn.addEventListener('click', () => {
+      if (backstageUrlInput?.value) {
+        copyToClipboard(backstageUrlInput.value, 'Backstage monitor link');
+      }
+    });
+  }
 
   applyBaseUrlBtn.addEventListener('click', () => {
     const val = baseUrlInput.value.trim();

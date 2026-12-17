@@ -8,6 +8,7 @@ const {
   clearHostDisconnectTimer,
   clearSpeakerTimer,
   emitQueueUpdates,
+  emitBackstageListeners,
   emitAudienceCount,
   broadcastActiveSpeaker,
   clearActiveSpeaker,
@@ -35,6 +36,8 @@ function registerHostHandlers(io, socket) {
           socket.emit('room-created', {
             roomCode: existingRoom.roomCode,
             hostToken: existingRoom.hostToken,
+            listenerKey: existingRoom.listenerKey,
+            maxBackstageListeners: existingRoom.maxBackstageListeners || 10,
             eventId: existingRoom.eventId,
             title: existingRoom.title,
             maxAudience: existingRoom.maxAudience,
@@ -44,9 +47,17 @@ function registerHostHandlers(io, socket) {
           });
 
           emitAudienceCount(io, existingRoom);
+          emitBackstageListeners(io, existingRoom);
           emitQueueUpdates(io, existingRoom);
           broadcastActiveSpeaker(io, existingRoom);
           io.to(existingRoom.roomCode).emit('host-reconnected');
+          // Re-trigger WebRTC offers for connected backstage listeners after host reconnect
+          Array.from((existingRoom.backstageListeners || new Map()).values()).forEach((listener) => {
+            io.to(existingRoom.hostSocketId).emit('backstage-listener-joined', {
+              listenerSocketId: listener.socketId,
+              name: listener.name,
+            });
+          });
           return;
         }
       }
@@ -86,6 +97,8 @@ function registerHostHandlers(io, socket) {
           socket.emit('room-created', {
             roomCode: alreadyLive.roomCode,
             hostToken: alreadyLive.hostToken,
+            listenerKey: alreadyLive.listenerKey,
+            maxBackstageListeners: alreadyLive.maxBackstageListeners || 10,
             eventId: alreadyLive.eventId,
             title: alreadyLive.title,
             maxAudience: alreadyLive.maxAudience,
@@ -95,8 +108,15 @@ function registerHostHandlers(io, socket) {
           });
 
           emitAudienceCount(io, alreadyLive);
+          emitBackstageListeners(io, alreadyLive);
           emitQueueUpdates(io, alreadyLive);
           broadcastActiveSpeaker(io, alreadyLive);
+          Array.from((alreadyLive.backstageListeners || new Map()).values()).forEach((listener) => {
+            io.to(alreadyLive.hostSocketId).emit('backstage-listener-joined', {
+              listenerSocketId: listener.socketId,
+              name: listener.name,
+            });
+          });
           return;
         }
 
@@ -123,6 +143,8 @@ function registerHostHandlers(io, socket) {
       socket.emit('room-created', {
         roomCode: room.roomCode,
         hostToken: room.hostToken,
+        listenerKey: room.listenerKey,
+        maxBackstageListeners: room.maxBackstageListeners || 10,
         eventId: room.eventId,
         title: room.title,
         maxAudience: room.maxAudience,
@@ -280,6 +302,23 @@ function registerHostHandlers(io, socket) {
 
     emitAudienceCount(io, room);
     emitQueueUpdates(io, room);
+  });
+
+  socket.on('host-kick-backstage', async ({ roomCode: rawCode, targetSocketId } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || room.hostSocketId !== socket.id || !targetSocketId) return;
+
+    if (room.backstageListeners?.delete(targetSocketId)) {
+      await roomStore.saveRoom(room);
+      io.to(targetSocketId).emit('room-ended', {
+        message: 'You were disconnected from the backstage stream by the host.',
+      });
+      io.to(room.hostSocketId).emit('backstage-listener-left', {
+        listenerSocketId: targetSocketId,
+      });
+      emitBackstageListeners(io, room);
+    }
   });
 
   socket.on('host-end-room', async ({ roomCode: rawCode } = {}) => {
