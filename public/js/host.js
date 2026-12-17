@@ -1,20 +1,29 @@
 (() => {
   'use strict';
 
-  const ICE_SERVERS = [
+  let iceServers = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
   ];
 
+  const HOST_SESSION_KEY = 'pocketmic_host_session';
+  const urlParams = new URLSearchParams(window.location.search);
+  const eventIdParam = urlParams.get('eventId') || '';
+
   // DOM References
+  const eventTitleBadge = document.getElementById('event-title-badge');
+  const pinProtectedBadge = document.getElementById('pin-protected-badge');
   const socketStatusBadge = document.getElementById('socket-status-badge');
   const audioStatusBadge = document.getElementById('audio-status-badge');
   const audioUnlockBanner = document.getElementById('audio-unlock-banner');
   const initAudioBtn = document.getElementById('init-audio-btn');
+  const endRoomBtn = document.getElementById('end-room-btn');
   const newRoomBtn = document.getElementById('new-room-btn');
 
   const stageLiveBadge = document.getElementById('stage-live-badge');
   const speakerPttBadge = document.getElementById('speaker-ptt-badge');
+  const speakerTimerBadge = document.getElementById('speaker-timer-badge');
+  const iceModeLabel = document.getElementById('ice-mode-label');
   const activeSpeakerNameEl = document.getElementById('active-speaker-name');
   const activeSpeakerTopicEl = document.getElementById('active-speaker-topic');
   const cutMicBtn = document.getElementById('cut-mic-btn');
@@ -58,9 +67,12 @@
   // Application State
   const socket = io();
   let roomCode = '';
+  let hostToken = '';
+  let speakerTimeLimitSec = 0;
   let customBaseUrl = window.location.origin;
   let currentQueue = [];
   let activeSpeaker = null;
+  let speakerCountdownInterval = null;
 
   // Web Audio DSP State
   let audioContext = null;
@@ -484,12 +496,30 @@
     }, 1000);
   }
 
+  async function refreshIceConfig() {
+    try {
+      const res = await fetch('/api/ice-config');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+        iceServers = data.iceServers;
+      }
+      if (iceModeLabel) {
+        iceModeLabel.textContent = data.hasTurn ? '1000ms getStats() · STUN + TURN' : '1000ms getStats() · STUN';
+      }
+    } catch (_err) {
+      // keep default STUN fallback
+    }
+  }
+
+  refreshIceConfig();
+
   async function handleWebRtcOffer(fromSocketId, offer) {
     try {
       teardownPeer();
       await unlockStageAudio();
 
-      peerConnection = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      peerConnection = new RTCPeerConnection({ iceServers });
 
       peerConnection.onicecandidate = (event) => {
         if (event.candidate) {
@@ -582,7 +612,35 @@
   // ========================
   // Stage & Queue Rendering
   // ========================
+  function updateSpeakerCountdown() {
+    if (speakerCountdownInterval) {
+      clearInterval(speakerCountdownInterval);
+      speakerCountdownInterval = null;
+    }
+
+    if (!activeSpeaker || !speakerTimeLimitSec) {
+      speakerTimerBadge.classList.add('hidden');
+      return;
+    }
+
+    const approvedAt = activeSpeaker.approvedAt || Date.now();
+    const renderTick = () => {
+      const elapsed = Math.floor((Date.now() - approvedAt) / 1000);
+      const remaining = Math.max(0, speakerTimeLimitSec - elapsed);
+      const mins = String(Math.floor(remaining / 60)).padStart(2, '0');
+      const secs = String(remaining % 60).padStart(2, '0');
+      speakerTimerBadge.textContent = `${mins}:${secs}`;
+      speakerTimerBadge.className =
+        remaining <= 10 ? 'badge badge-danger mono' : 'badge badge-cyan mono';
+    };
+
+    speakerTimerBadge.classList.remove('hidden');
+    renderTick();
+    speakerCountdownInterval = setInterval(renderTick, 1000);
+  }
+
   function renderActiveSpeakerUI() {
+    updateSpeakerCountdown();
     if (!activeSpeaker) {
       stageLiveBadge.textContent = 'No Active Speaker';
       stageLiveBadge.className = 'badge badge-idle';
@@ -678,9 +736,18 @@
         socket.emit('host-remove-from-queue', { roomCode, targetSocketId: item.socketId });
       });
 
+      const banBtn = document.createElement('button');
+      banBtn.type = 'button';
+      banBtn.className = 'btn btn-ghost btn-sm';
+      banBtn.textContent = 'Ban';
+      banBtn.addEventListener('click', () => {
+        socket.emit('host-ban-audience', { roomCode, targetSocketId: item.socketId });
+      });
+
       actions.appendChild(allowBtn);
       actions.appendChild(topBtn);
       actions.appendChild(dismissBtn);
+      actions.appendChild(banBtn);
 
       card.appendChild(topRow);
       card.appendChild(actions);
@@ -700,29 +767,100 @@
   // ========================
   // Socket.IO Event Handlers
   // ========================
+  async function emitCreateOrRejoinRoom(forceNew = false) {
+    let accessToken = '';
+    if (window.PocketMicAuth) {
+      accessToken = await window.PocketMicAuth.getAccessToken().catch(() => '');
+      if (eventIdParam && !accessToken) {
+        window.location.href = `/login.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+        return;
+      }
+    }
+
+    let savedSession = null;
+    if (!forceNew) {
+      try {
+        savedSession = JSON.parse(sessionStorage.getItem(HOST_SESSION_KEY) || 'null');
+      } catch (_err) {
+        savedSession = null;
+      }
+    }
+
+    const canRejoin =
+      savedSession &&
+      savedSession.roomCode &&
+      savedSession.hostToken &&
+      (savedSession.eventId || '') === eventIdParam;
+
+    socket.emit('create-room', {
+      eventId: eventIdParam || undefined,
+      accessToken: accessToken || undefined,
+      roomCode: canRejoin ? savedSession.roomCode : undefined,
+      hostToken: canRejoin ? savedSession.hostToken : undefined,
+    });
+  }
+
   socket.on('connect', () => {
     socketStatusBadge.textContent = 'Signaling Connected';
     socketStatusBadge.className = 'badge badge-live';
     if (!roomCode) {
-      socket.emit('create-room');
+      emitCreateOrRejoinRoom(false);
+    } else if (hostToken) {
+      socket.emit('create-room', { roomCode, hostToken, eventId: eventIdParam || undefined });
     }
   });
 
   socket.on('disconnect', () => {
-    socketStatusBadge.textContent = 'Disconnected';
+    socketStatusBadge.textContent = 'Disconnected (Reconnecting...)';
     socketStatusBadge.className = 'badge badge-danger';
   });
 
-  socket.on('room-created', ({ roomCode: newCode }) => {
+  socket.on('host-error', ({ message }) => {
+    showToast(message || 'Unable to launch event console.', 'error');
+  });
+
+  socket.on('room-created', ({
+    roomCode: newCode,
+    hostToken: newHostToken,
+    title,
+    speakerTimeLimitSec: limitSec,
+    hasPasscode,
+    reconnected,
+  }) => {
     roomCode = newCode;
+    hostToken = newHostToken || hostToken;
+    speakerTimeLimitSec = Number(limitSec) || 0;
+
+    if (hostToken) {
+      sessionStorage.setItem(
+        HOST_SESSION_KEY,
+        JSON.stringify({ roomCode, hostToken, eventId: eventIdParam })
+      );
+    }
+
+    if (eventTitleBadge) eventTitleBadge.textContent = title || 'Stage Console';
+    if (pinProtectedBadge) pinProtectedBadge.classList.toggle('hidden', !hasPasscode);
+
     roomCodeDisplay.textContent = roomCode;
-    currentQueue = [];
-    activeSpeaker = null;
+    if (!reconnected) {
+      currentQueue = [];
+      activeSpeaker = null;
+      teardownPeer();
+      renderQueue();
+      renderActiveSpeakerUI();
+    }
+    updateQrAndLink();
+    showToast(reconnected ? `Reconnected to room ${roomCode}.` : `Room ${roomCode} is live.`, 'success');
+  });
+
+  socket.on('room-ended', ({ message }) => {
+    sessionStorage.removeItem(HOST_SESSION_KEY);
     teardownPeer();
+    activeSpeaker = null;
+    currentQueue = [];
     renderQueue();
     renderActiveSpeakerUI();
-    updateQrAndLink();
-    showToast(`Room ${roomCode} is ready.`, 'success');
+    showToast(message || 'Session ended.', 'info');
   });
 
   socket.on('audience-updated', ({ count }) => {
@@ -775,10 +913,23 @@
     unlockStageAudio();
   });
 
+  endRoomBtn.addEventListener('click', () => {
+    if (!roomCode) return;
+    if (!window.confirm('End this live session and disconnect all audience members?')) return;
+    socket.emit('host-end-room', { roomCode });
+    sessionStorage.removeItem(HOST_SESSION_KEY);
+    if (eventIdParam) {
+      setTimeout(() => {
+        window.location.href = '/dashboard.html';
+      }, 450);
+    }
+  });
+
   newRoomBtn.addEventListener('click', () => {
     unlockStageAudio();
     teardownPeer();
-    socket.emit('create-room');
+    sessionStorage.removeItem(HOST_SESSION_KEY);
+    emitCreateOrRejoinRoom(true);
   });
 
   cutMicBtn.addEventListener('click', () => {

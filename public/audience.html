@@ -45,10 +45,23 @@
             id="audience-room-code"
             class="text-input code-input"
             type="text"
-            maxlength="6"
+            maxlength="8"
             placeholder="MIC482"
             autocomplete="off"
             required
+          />
+          <div id="public-event-preview" class="hidden" style="margin-top: 6px; font-size: 0.82rem; color: var(--accent-cyan);"></div>
+        </div>
+
+        <div id="passcode-wrap" class="hidden">
+          <label class="field-label" for="audience-passcode">Room PIN</label>
+          <input
+            id="audience-passcode"
+            class="text-input"
+            type="password"
+            maxlength="12"
+            placeholder="Enter organizer PIN"
+            autocomplete="off"
           />
         </div>
 
@@ -114,7 +127,10 @@
           <div style="font-size: 0.78rem; color: var(--text-muted);">Microphone Approved</div>
           <strong style="font-size: 1.1rem; color: #34d399;">You Have the Floor</strong>
         </div>
-        <span id="mic-conn-badge" class="badge badge-standby">Connecting...</span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span id="audience-timer-badge" class="badge badge-cyan hidden mono">00:00</span>
+          <span id="mic-conn-badge" class="badge badge-standby">Connecting...</span>
+        </div>
       </div>
 
       <!-- Friendly HTTPS / getUserMedia Error Card with Debug Info -->

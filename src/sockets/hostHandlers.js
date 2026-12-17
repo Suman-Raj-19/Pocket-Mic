@@ -1,0 +1,308 @@
+const roomStore = require('../services/roomStore');
+const eventService = require('../services/eventService');
+const { resolveUserFromToken } = require('../middleware/auth');
+const {
+  hostDisconnectTimers,
+  speakerTimers,
+  normalizeRoomCode,
+  clearHostDisconnectTimer,
+  clearSpeakerTimer,
+  emitQueueUpdates,
+  emitAudienceCount,
+  broadcastActiveSpeaker,
+  clearActiveSpeaker,
+  terminateRoom,
+} = require('./roomHelpers');
+
+const HOST_GRACE_PERIOD_MS = 60 * 1000;
+
+function registerHostHandlers(io, socket) {
+  // Host starts a room (linked to a persistent eventId or ad-hoc) or rejoins an active one
+  socket.on('create-room', async ({ eventId, accessToken, hostToken, roomCode: requestedCode } = {}) => {
+    try {
+      // Check if host is reconnecting to an existing live room
+      if (requestedCode && hostToken) {
+        const existingRoom = await roomStore.getRoom(normalizeRoomCode(requestedCode));
+        if (existingRoom && existingRoom.hostToken === hostToken) {
+          clearHostDisconnectTimer(existingRoom.roomCode);
+          existingRoom.hostSocketId = socket.id;
+          existingRoom.hostDisconnectedAt = null;
+          await roomStore.saveRoom(existingRoom);
+
+          socket.join(existingRoom.roomCode);
+          socket.data = { roomCode: existingRoom.roomCode, role: 'host' };
+
+          socket.emit('room-created', {
+            roomCode: existingRoom.roomCode,
+            hostToken: existingRoom.hostToken,
+            eventId: existingRoom.eventId,
+            title: existingRoom.title,
+            maxAudience: existingRoom.maxAudience,
+            speakerTimeLimitSec: existingRoom.speakerTimeLimitSec,
+            hasPasscode: existingRoom.hasPasscode,
+            reconnected: true,
+          });
+
+          emitAudienceCount(io, existingRoom);
+          emitQueueUpdates(io, existingRoom);
+          broadcastActiveSpeaker(io, existingRoom);
+          io.to(existingRoom.roomCode).emit('host-reconnected');
+          return;
+        }
+      }
+
+      let roomConfig = {
+        roomCode: roomStore.generateRoomCode(6),
+        hostSocketId: socket.id,
+        title: 'Quick Stage Session',
+        maxAudience: 200,
+        speakerTimeLimitSec: 0,
+      };
+
+      if (eventId) {
+        const user = await resolveUserFromToken(accessToken);
+        if (!user) {
+          socket.emit('host-error', { message: 'Authentication required to launch this event.' });
+          return;
+        }
+
+        const event = await eventService.getEventById(eventId, user.id);
+        if (!event) {
+          socket.emit('host-error', { message: 'Event not found or access denied.' });
+          return;
+        }
+
+        // If this event's room is already live under the same owner, take over gracefully
+        const alreadyLive = await roomStore.getRoom(event.room_code);
+        if (alreadyLive && alreadyLive.ownerId === user.id) {
+          clearHostDisconnectTimer(alreadyLive.roomCode);
+          alreadyLive.hostSocketId = socket.id;
+          alreadyLive.hostDisconnectedAt = null;
+          await roomStore.saveRoom(alreadyLive);
+
+          socket.join(alreadyLive.roomCode);
+          socket.data = { roomCode: alreadyLive.roomCode, role: 'host' };
+
+          socket.emit('room-created', {
+            roomCode: alreadyLive.roomCode,
+            hostToken: alreadyLive.hostToken,
+            eventId: alreadyLive.eventId,
+            title: alreadyLive.title,
+            maxAudience: alreadyLive.maxAudience,
+            speakerTimeLimitSec: alreadyLive.speakerTimeLimitSec,
+            hasPasscode: alreadyLive.hasPasscode,
+            reconnected: true,
+          });
+
+          emitAudienceCount(io, alreadyLive);
+          emitQueueUpdates(io, alreadyLive);
+          broadcastActiveSpeaker(io, alreadyLive);
+          return;
+        }
+
+        const sessionId = await eventService.startSession(event.id);
+        roomConfig = {
+          roomCode: event.room_code,
+          hostSocketId: socket.id,
+          eventId: event.id,
+          sessionId,
+          ownerId: user.id,
+          title: event.title,
+          maxAudience: event.max_audience || 200,
+          speakerTimeLimitSec: event.speaker_time_limit_sec || 0,
+          passcodeHash: event.passcode_hash || null,
+        };
+      }
+
+      const room = roomStore.createRoomObject(roomConfig);
+      await roomStore.saveRoom(room);
+
+      socket.join(room.roomCode);
+      socket.data = { roomCode: room.roomCode, role: 'host' };
+
+      socket.emit('room-created', {
+        roomCode: room.roomCode,
+        hostToken: room.hostToken,
+        eventId: room.eventId,
+        title: room.title,
+        maxAudience: room.maxAudience,
+        speakerTimeLimitSec: room.speakerTimeLimitSec,
+        hasPasscode: room.hasPasscode,
+        reconnected: false,
+      });
+    } catch (err) {
+      console.error('[HostSocket] create-room error:', err);
+      socket.emit('host-error', { message: 'Failed to initialize room.' });
+    }
+  });
+
+  // Host approves a speaker (strict single-speaker enforcement + optional timer)
+  socket.on('host-approve-speaker', async ({ roomCode: rawCode, targetSocketId } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || room.hostSocketId !== socket.id) return;
+
+    const member = room.connectedAudience.get(targetSocketId);
+    if (!member) {
+      emitQueueUpdates(io, room);
+      return;
+    }
+
+    if (room.activeSpeaker && room.activeSpeaker.socketId !== targetSocketId) {
+      await clearActiveSpeaker(io, room, 'Another speaker was given the floor.', 'completed');
+    }
+
+    const queueEntry = room.queue.find((item) => item.socketId === targetSocketId);
+    room.queue = room.queue.filter((item) => item.socketId !== targetSocketId);
+
+    const topic = queueEntry?.topic || 'Live question';
+    const waitSeconds = queueEntry?.requestedAt
+      ? Math.max(0, Math.round((Date.now() - queueEntry.requestedAt) / 1000))
+      : 0;
+
+    room.activeSpeaker = {
+      socketId: targetSocketId,
+      clientId: member.clientId,
+      name: member.name,
+      topic,
+      isTalking: false,
+      approvedAt: Date.now(),
+      waitSeconds,
+    };
+
+    await roomStore.saveRoom(room);
+
+    io.to(targetSocketId).emit('mic-approved', {
+      roomCode,
+      hostSocketId: room.hostSocketId,
+      name: member.name,
+      topic,
+      timeLimitSec: room.speakerTimeLimitSec || 0,
+    });
+
+    emitQueueUpdates(io, room);
+    broadcastActiveSpeaker(io, room);
+
+    clearSpeakerTimer(roomCode);
+    if (room.speakerTimeLimitSec > 0) {
+      const timer = setTimeout(async () => {
+        const latest = await roomStore.getRoom(roomCode);
+        if (latest?.activeSpeaker?.socketId === targetSocketId) {
+          await clearActiveSpeaker(
+            io,
+            latest,
+            `Speaker time limit (${latest.speakerTimeLimitSec}s) reached.`,
+            'completed'
+          );
+        }
+      }, room.speakerTimeLimitSec * 1000);
+      speakerTimers.set(roomCode, timer);
+    }
+  });
+
+  socket.on('host-revoke-speaker', async ({ roomCode: rawCode } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || room.hostSocketId !== socket.id) return;
+
+    await clearActiveSpeaker(io, room, 'Host ended your microphone turn.', 'revoked');
+  });
+
+  socket.on('host-remove-from-queue', async ({ roomCode: rawCode, targetSocketId } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || room.hostSocketId !== socket.id) return;
+
+    const removed = room.queue.find((item) => item.socketId === targetSocketId);
+    const prevLen = room.queue.length;
+    room.queue = room.queue.filter((item) => item.socketId !== targetSocketId);
+
+    if (room.queue.length !== prevLen) {
+      await roomStore.saveRoom(room);
+      io.to(targetSocketId).emit('hand-dismissed', {
+        reason: 'Your request was dismissed by the host.',
+      });
+      emitQueueUpdates(io, room);
+
+      if (removed && room.sessionId && room.eventId) {
+        const waitSeconds = removed.requestedAt
+          ? Math.max(0, Math.round((Date.now() - removed.requestedAt) / 1000))
+          : 0;
+        eventService.logQuestion({
+          sessionId: room.sessionId,
+          eventId: room.eventId,
+          speakerName: removed.name,
+          topic: removed.topic,
+          status: 'dismissed',
+          waitSeconds,
+        });
+      }
+    }
+  });
+
+  socket.on('host-prioritize-speaker', async ({ roomCode: rawCode, targetSocketId } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || room.hostSocketId !== socket.id) return;
+
+    const index = room.queue.findIndex((item) => item.socketId === targetSocketId);
+    if (index > 0) {
+      const [item] = room.queue.splice(index, 1);
+      item.priority = (item.priority || 0) + 1;
+      room.queue.unshift(item);
+      await roomStore.saveRoom(room);
+      emitQueueUpdates(io, room);
+    }
+  });
+
+  // Ban / kick an audience member from the room
+  socket.on('host-ban-audience', async ({ roomCode: rawCode, targetSocketId } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || room.hostSocketId !== socket.id) return;
+
+    const member = room.connectedAudience.get(targetSocketId);
+    if (member?.clientId) {
+      room.bannedClientIds.add(member.clientId);
+    }
+    room.connectedAudience.delete(targetSocketId);
+    room.queue = room.queue.filter((item) => item.socketId !== targetSocketId);
+
+    if (room.activeSpeaker?.socketId === targetSocketId) {
+      await clearActiveSpeaker(io, room, 'You were removed from the room by the host.', 'revoked');
+    } else {
+      await roomStore.saveRoom(room);
+    }
+
+    io.to(targetSocketId).emit('room-ended', {
+      message: 'You were removed from this session by the host.',
+    });
+
+    emitAudienceCount(io, room);
+    emitQueueUpdates(io, room);
+  });
+
+  socket.on('host-end-room', async ({ roomCode: rawCode } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode || socket.data?.roomCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || room.hostSocketId !== socket.id) return;
+
+    await terminateRoom(io, roomCode, 'The host ended this session.');
+  });
+}
+
+function scheduleHostGraceTimeout(io, room) {
+  clearHostDisconnectTimer(room.roomCode);
+  const timer = setTimeout(async () => {
+    const current = await roomStore.getRoom(room.roomCode);
+    if (current && current.hostDisconnectedAt) {
+      await terminateRoom(io, room.roomCode, 'The host disconnected and the session ended.');
+    }
+  }, HOST_GRACE_PERIOD_MS);
+  hostDisconnectTimers.set(room.roomCode, timer);
+}
+
+module.exports = {
+  registerHostHandlers,
+  scheduleHostGraceTimeout,
+};

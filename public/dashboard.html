@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PocketMic — Organizer Dashboard</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="dashboard-shell">
+    <header class="host-topbar">
+      <a href="/" class="brand-mark">
+        <div class="brand-icon">P</div>
+        <div>
+          <div style="font-size: 1.05rem;">PocketMic SaaS</div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 500;">
+            Organizer Workspace
+          </div>
+        </div>
+      </a>
+
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <span id="user-name-label" style="font-size: 0.88rem; color: var(--text-secondary);">--</span>
+        <span id="plan-badge" class="badge badge-cyan">FREE</span>
+        <span id="usage-badge" class="badge badge-idle">0 / 5 Events</span>
+        <a href="/host.html" class="btn btn-ghost btn-sm">Quick Room</a>
+        <button id="sign-out-btn" class="btn btn-ghost btn-sm" type="button">Sign Out</button>
+      </div>
+    </header>
+
+    <div id="local-dev-banner" class="dev-banner hidden">
+      <span>
+        <strong style="color: var(--accent-cyan);">Local Dev Mode:</strong>
+        Events and analytics are saved locally in <code>data/local-db.json</code>. Configure Supabase &amp; Redis in <code>.env</code> for cloud multi-tenant scaling.
+      </span>
+      <span id="infra-status-pill" class="badge badge-idle">In-Memory Store</span>
+    </div>
+
+    <section class="kpi-grid">
+      <article class="card kpi-card">
+        <div class="kpi-label">Total Events</div>
+        <div id="kpi-events" class="kpi-value">0</div>
+      </article>
+      <article class="card kpi-card">
+        <div class="kpi-label">Live Now</div>
+        <div id="kpi-live" class="kpi-value" style="color: var(--accent-emerald);">0</div>
+      </article>
+      <article class="card kpi-card">
+        <div class="kpi-label">Max Capacity / Event</div>
+        <div id="kpi-capacity" class="kpi-value" style="color: var(--accent-cyan);">200</div>
+      </article>
+      <article class="card kpi-card">
+        <div class="kpi-label">Total Audience Joins</div>
+        <div id="kpi-joins" class="kpi-value">0</div>
+      </article>
+    </section>
+
+    <main class="dashboard-grid">
+      <!-- Create Persistent Event Form -->
+      <section class="card">
+        <div class="section-header">
+          <h2 class="section-title">Create New Event</h2>
+        </div>
+
+        <form id="create-event-form" class="form-stack">
+          <div>
+            <label class="field-label" for="event-title">Event Title</label>
+            <input
+              id="event-title"
+              class="text-input"
+              type="text"
+              maxlength="100"
+              placeholder="e.g., Annual Tech Keynote Q&A"
+              required
+            />
+          </div>
+
+          <div>
+            <label class="field-label" for="event-desc">Description (optional)</label>
+            <textarea
+              id="event-desc"
+              class="textarea-input"
+              rows="2"
+              maxlength="300"
+              placeholder="Main auditorium wireless Q&A session"
+            ></textarea>
+          </div>
+
+          <div class="form-row-2">
+            <div>
+              <label class="field-label" for="event-code">Custom Code (optional)</label>
+              <input
+                id="event-code"
+                class="text-input code-input"
+                type="text"
+                maxlength="8"
+                placeholder="AUTO"
+                style="font-size: 0.95rem; letter-spacing: 0.1em; padding: 10px 12px;"
+              />
+            </div>
+            <div>
+              <label class="field-label" for="event-pin">Room PIN (optional)</label>
+              <input
+                id="event-pin"
+                class="text-input"
+                type="text"
+                maxlength="12"
+                placeholder="e.g., 4820"
+              />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div>
+              <label class="field-label" for="event-max-audience">Max Audience</label>
+              <input
+                id="event-max-audience"
+                class="text-input"
+                type="number"
+                min="10"
+                max="10000"
+                value="200"
+              />
+            </div>
+            <div>
+              <label class="field-label" for="event-speaker-limit">Speaker Timer</label>
+              <select id="event-speaker-limit" class="select-input">
+                <option value="0">Unlimited</option>
+                <option value="60">60 seconds</option>
+                <option value="90" selected>90 seconds</option>
+                <option value="120">2 minutes</option>
+                <option value="180">3 minutes</option>
+              </select>
+            </div>
+          </div>
+
+          <button id="create-event-btn" class="btn btn-primary btn-lg" type="submit" style="width: 100%;">
+            Create Event Room
+          </button>
+        </form>
+      </section>
+
+      <!-- Persistent Events List -->
+      <section class="card">
+        <div class="section-header">
+          <h2 class="section-title">Your Event Rooms</h2>
+          <button id="refresh-events-btn" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+        </div>
+
+        <div id="events-list" class="events-list">
+          <div class="queue-empty">Loading your events...</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Analytics Modal -->
+  <div id="analytics-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="card modal-card">
+      <div class="section-header">
+        <div>
+          <h2 id="analytics-title" class="section-title">Event Analytics</h2>
+          <div id="analytics-subtitle" style="font-size: 0.82rem; color: var(--text-muted);">--</div>
+        </div>
+        <button id="close-analytics-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+      </div>
+
+      <div class="telemetry-grid" style="margin-bottom: 18px;">
+        <div class="telemetry-tile">
+          <div class="telemetry-label">Sessions</div>
+          <div id="an-sessions" class="telemetry-value">0</div>
+        </div>
+        <div class="telemetry-tile">
+          <div class="telemetry-label">Total Joins</div>
+          <div id="an-joins" class="telemetry-value">0</div>
+        </div>
+        <div class="telemetry-tile">
+          <div class="telemetry-label">Peak Audience</div>
+          <div id="an-peak" class="telemetry-value">0</div>
+        </div>
+        <div class="telemetry-tile">
+          <div class="telemetry-label">Questions</div>
+          <div id="an-questions" class="telemetry-value">0</div>
+        </div>
+      </div>
+
+      <h3 style="font-size: 0.92rem; margin: 0 0 10px; color: var(--text-secondary);">Recent Speaker &amp; Question Logs</h3>
+      <div style="overflow-x: auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Speaker</th>
+              <th>Topic</th>
+              <th>Status</th>
+              <th>Wait</th>
+              <th>Talk</th>
+            </tr>
+          </thead>
+          <tbody id="an-questions-body">
+            <tr><td colspan="5" style="color: var(--text-muted);">No questions logged yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="/js/auth-client.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>

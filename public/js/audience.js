@@ -1,10 +1,19 @@
 (() => {
   'use strict';
 
-  const ICE_SERVERS = [
+  let iceServers = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
   ];
+
+  const CLIENT_ID_KEY = 'pocketmic_client_id';
+  let clientId = localStorage.getItem(CLIENT_ID_KEY);
+  if (!clientId) {
+    clientId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : `pm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(CLIENT_ID_KEY, clientId);
+  }
 
   // DOM References
   const roomPill = document.getElementById('room-pill');
@@ -16,7 +25,11 @@
   const joinForm = document.getElementById('join-form');
   const nameInput = document.getElementById('audience-name');
   const roomCodeInput = document.getElementById('audience-room-code');
+  const publicEventPreview = document.getElementById('public-event-preview');
+  const passcodeWrap = document.getElementById('passcode-wrap');
+  const passcodeInput = document.getElementById('audience-passcode');
   const joinSubmitBtn = document.getElementById('join-submit-btn');
+  const audienceTimerBadge = document.getElementById('audience-timer-badge');
 
   const displayUserNameEl = document.getElementById('display-user-name');
   const currentSpeakerBanner = document.getElementById('current-speaker-banner');
@@ -64,6 +77,7 @@
   let peerConnection = null;
   let remoteDescriptionSet = false;
   let pendingIceCandidates = [];
+  let audienceTimerInterval = null;
 
   // Local Level Meter State (strictly visual, never routed to phone speakers)
   let meterCtx = null;
@@ -177,7 +191,75 @@
     }
   }
 
+  function clearAudienceTimer() {
+    if (audienceTimerInterval) {
+      clearInterval(audienceTimerInterval);
+      audienceTimerInterval = null;
+    }
+    if (audienceTimerBadge) {
+      audienceTimerBadge.classList.add('hidden');
+    }
+  }
+
+  function startAudienceTimer(limitSec) {
+    clearAudienceTimer();
+    if (!limitSec || limitSec <= 0 || !audienceTimerBadge) return;
+
+    const startedAt = Date.now();
+    const renderTick = () => {
+      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      const remaining = Math.max(0, limitSec - elapsed);
+      const mins = String(Math.floor(remaining / 60)).padStart(2, '0');
+      const secs = String(remaining % 60).padStart(2, '0');
+      audienceTimerBadge.textContent = `${mins}:${secs}`;
+      audienceTimerBadge.className =
+        remaining <= 10 ? 'badge badge-danger mono' : 'badge badge-cyan mono';
+    };
+
+    audienceTimerBadge.classList.remove('hidden');
+    renderTick();
+    audienceTimerInterval = setInterval(renderTick, 1000);
+  }
+
+  async function refreshIceConfig() {
+    try {
+      const res = await fetch('/api/ice-config');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+        iceServers = data.iceServers;
+      }
+    } catch (_err) {
+      // keep default STUN
+    }
+  }
+
+  refreshIceConfig();
+
+  async function inspectPublicRoom(code) {
+    const clean = (code || '').trim().toUpperCase();
+    if (clean.length < 4) {
+      publicEventPreview.classList.add('hidden');
+      passcodeWrap.classList.add('hidden');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/events/public/${encodeURIComponent(clean)}`);
+      if (!res.ok) {
+        publicEventPreview.classList.add('hidden');
+        return;
+      }
+      const data = await res.json();
+      publicEventPreview.textContent = `${data.title}${data.hasPasscode ? ' (PIN required)' : ''}`;
+      publicEventPreview.classList.remove('hidden');
+      passcodeWrap.classList.toggle('hidden', !data.hasPasscode);
+    } catch (_err) {
+      // ignore
+    }
+  }
+
   function teardownMicSession() {
+    clearAudienceTimer();
     if (meterRaf) {
       cancelAnimationFrame(meterRaf);
       meterRaf = null;
@@ -271,7 +353,7 @@
     remoteDescriptionSet = false;
     pendingIceCandidates = [];
 
-    peerConnection = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    peerConnection = new RTCPeerConnection({ iceServers });
     peerConnection.addTrack(audioTrack, localStream);
 
     peerConnection.onicecandidate = (event) => {
@@ -398,9 +480,21 @@
   // ========================
   // Socket.IO Event Handlers
   // ========================
-  socket.on('join-error', ({ message }) => {
+  socket.on('join-error', ({ message, requiresPasscode }) => {
     joinSubmitBtn.disabled = false;
+    if (requiresPasscode) {
+      passcodeWrap.classList.remove('hidden');
+      passcodeInput.focus();
+    }
     showToast(message || 'Unable to join room.', 'error');
+  });
+
+  socket.on('host-reconnecting', ({ message }) => {
+    showToast(message || 'Host reconnecting...', 'warn');
+  });
+
+  socket.on('host-reconnected', () => {
+    showToast('Host reconnected.', 'success');
   });
 
   socket.on('action-error', ({ message }) => {
@@ -439,10 +533,11 @@
     showToast(reason || 'Your request was dismissed.', 'warn');
   });
 
-  socket.on('mic-approved', () => {
+  socket.on('mic-approved', ({ timeLimitSec } = {}) => {
     setQueueUI(false);
     showToast('Microphone approved! Tap Activate Microphone to connect.', 'success');
     prepareMicActivationScreen();
+    startAudienceTimer(Number(timeLimitSec) || 0);
   });
 
   socket.on('mic-revoked', ({ reason }) => {
@@ -496,10 +591,20 @@
     e.preventDefault();
     const enteredName = nameInput.value.trim();
     const enteredCode = roomCodeInput.value.trim().toUpperCase();
+    const passcode = passcodeInput ? passcodeInput.value.trim() : '';
     if (!enteredName || !enteredCode) return;
 
     joinSubmitBtn.disabled = true;
-    socket.emit('join-room', { roomCode: enteredCode, name: enteredName });
+    socket.emit('join-room', {
+      roomCode: enteredCode,
+      name: enteredName,
+      passcode,
+      clientId,
+    });
+  });
+
+  roomCodeInput.addEventListener('input', () => {
+    inspectPublicRoom(roomCodeInput.value);
   });
 
   raiseHandBtn.addEventListener('click', () => {
@@ -569,6 +674,7 @@
   const params = new URLSearchParams(window.location.search);
   const urlRoom = params.get('room');
   if (urlRoom) {
-    roomCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 6);
+    roomCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 8);
+    inspectPublicRoom(roomCodeInput.value);
   }
 })();
