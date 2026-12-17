@@ -1,6 +1,7 @@
 {
   "name": "pocket-mic",
   "version": "1.0.0",
+  "private": true,
   "description": "Zero-install real-time wireless auditorium microphone over WebRTC and Web Audio DSP",
   "main": "src/server.js",
   "engines": {
@@ -19,7 +20,7 @@
     "web-audio"
   ],
   "author": "",
-  "license": "ISC",
+  "license": "UNLICENSED",
   "dependencies": {
     "@socket.io/redis-adapter": "^8.3.0",
     "@supabase/supabase-js": "^2.120.1",
