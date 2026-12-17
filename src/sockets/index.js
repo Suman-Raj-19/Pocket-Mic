@@ -35,8 +35,13 @@ function attachSocketHandlers(io) {
       }
 
       if (socket.data?.role === 'backstage') {
-        if (room.backstageListeners?.delete(socket.id)) {
+        const deleted = room.backstageListeners?.delete(socket.id);
+        if (room.activeSpeaker && room.activeSpeaker.socketId === socket.id) {
+          await clearActiveSpeaker(io, room, 'Speaker disconnected.', 'completed');
+        } else if (deleted) {
           await roomStore.saveRoom(room);
+        }
+        if (deleted) {
           io.to(room.hostSocketId).emit('backstage-listener-left', {
             listenerSocketId: socket.id,
           });

@@ -26,6 +26,7 @@
   const iceModeLabel = document.getElementById('ice-mode-label');
   const activeSpeakerNameEl = document.getElementById('active-speaker-name');
   const activeSpeakerTopicEl = document.getElementById('active-speaker-topic');
+  const hostPttBtn = document.getElementById('host-ptt-btn');
   const cutMicBtn = document.getElementById('cut-mic-btn');
 
   const canvas = document.getElementById('audio-visualizer');
@@ -99,6 +100,12 @@
   let outputLimiter = null;
   let backstageLimiter = null;
   let backstageStreamDest = null;
+  let hostTalkbackGain = null;
+  let hostTalkbackDest = null;
+  let hostMicStream = null;
+  let hostMicTrack = null;
+  let hostMicSource = null;
+  let isHostTalking = false;
   let analyser = null;
   let sourceNode = null;
   let masterGainValue = 1.8;
@@ -259,6 +266,13 @@
       backstageLimiter.attack.value = 0.001;
       backstageLimiter.release.value = 0.08;
       backstageStreamDest = audioContext.createMediaStreamDestination();
+
+      // Host 2-way Talkback bus (routes to 10 team monitors + active speaker return track, NEVER to local stage speakers)
+      hostTalkbackGain = audioContext.createGain();
+      hostTalkbackGain.gain.value = 0;
+      hostTalkbackDest = audioContext.createMediaStreamDestination();
+      hostTalkbackGain.connect(backstageLimiter);
+      hostTalkbackGain.connect(hostTalkbackDest);
 
       // Wire studio DSP chain:
       // Source -> HPF1 -> HPF2 -> VoicePresence -> LPF -> Preamp -> Compressor -> InputAnalyser -> Gate -> [Stage + Backstage]
@@ -696,12 +710,79 @@
 
   refreshIceConfig();
 
+  async function ensureHostMic() {
+    await unlockStageAudio();
+    if (hostMicStream && hostMicTrack && hostMicTrack.readyState === 'live') {
+      return true;
+    }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      showToast('Microphone API requires HTTPS or localhost.', 'error');
+      return false;
+    }
+    try {
+      hostMicStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
+      hostMicTrack = hostMicStream.getAudioTracks()[0] || null;
+      if (hostMicTrack) hostMicTrack.enabled = false;
+      if (hostMicSource) {
+        try { hostMicSource.disconnect(); } catch (_err) {}
+      }
+      hostMicSource = audioContext.createMediaStreamSource(hostMicStream);
+      hostMicSource.connect(hostTalkbackGain);
+      return true;
+    } catch (err) {
+      showToast('Host microphone permission denied or unavailable.', 'error');
+      return false;
+    }
+  }
+
+  async function startHostTalkback() {
+    if (!hostPttBtn || isHostTalking) return;
+    const ready = await ensureHostMic();
+    if (!ready || !hostMicTrack) return;
+
+    isHostTalking = true;
+    hostMicTrack.enabled = true;
+    if (hostTalkbackGain && audioContext) {
+      hostTalkbackGain.gain.setTargetAtTime(1.0, audioContext.currentTime, 0.01);
+    }
+    hostPttBtn.className = 'btn btn-success btn-lg';
+    hostPttBtn.textContent = 'Talking to Team...';
+    if (roomCode) {
+      socket.emit('host-ptt-status', { roomCode, isTalking: true });
+    }
+  }
+
+  function stopHostTalkback() {
+    if (hostMicTrack) {
+      hostMicTrack.enabled = false;
+    }
+    if (hostTalkbackGain && audioContext) {
+      hostTalkbackGain.gain.setTargetAtTime(0, audioContext.currentTime, 0.01);
+    }
+    if (!isHostTalking) return;
+    isHostTalking = false;
+    if (hostPttBtn) {
+      hostPttBtn.className = 'btn btn-primary btn-lg';
+      hostPttBtn.textContent = 'Hold to Talk Back';
+    }
+    if (roomCode) {
+      socket.emit('host-ptt-status', { roomCode, isTalking: false });
+    }
+  }
+
   async function handleWebRtcOffer(fromSocketId, offer) {
     try {
       teardownPeer();
       await unlockStageAudio();
 
-      peerConnection = new RTCPeerConnection({ iceServers });
+      peerConnection = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 4 });
 
       peerConnection.onicecandidate = (event) => {
         if (event.candidate) {
@@ -740,6 +821,18 @@
 
       await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
       remoteDescriptionSet = true;
+
+      // Attach Host Talkback return stream onto bidirectional audio transceiver so active speaker hears Host
+      const talkbackTrack = hostTalkbackDest?.stream?.getAudioTracks()[0];
+      if (talkbackTrack) {
+        const audioTx = peerConnection.getTransceivers().find((t) => t.receiver?.track?.kind === 'audio');
+        if (audioTx && audioTx.sender) {
+          audioTx.direction = 'sendrecv';
+          await audioTx.sender.replaceTrack(talkbackTrack).catch(() => {});
+        } else {
+          peerConnection.addTrack(talkbackTrack, hostTalkbackDest.stream);
+        }
+      }
 
       for (const candidate of pendingIceCandidates) {
         await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
@@ -805,7 +898,7 @@
     teardownBackstagePeer(listenerSocketId);
 
     try {
-      const pc = new RTCPeerConnection({ iceServers });
+      const pc = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 4 });
       backstagePeers.set(listenerSocketId, pc);
       pc.addTrack(track, backstageStreamDest.stream);
 
@@ -1287,6 +1380,19 @@
     sessionStorage.removeItem(HOST_SESSION_KEY);
     emitCreateOrRejoinRoom(true);
   });
+
+  if (hostPttBtn) {
+    hostPttBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+    hostPttBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try { hostPttBtn.setPointerCapture(e.pointerId); } catch (_err) {}
+      startHostTalkback();
+    });
+    hostPttBtn.addEventListener('pointerup', stopHostTalkback);
+    hostPttBtn.addEventListener('pointercancel', stopHostTalkback);
+    hostPttBtn.addEventListener('lostpointercapture', stopHostTalkback);
+    window.addEventListener('blur', stopHostTalkback);
+  }
 
   cutMicBtn.addEventListener('click', () => {
     if (!roomCode || !activeSpeaker) return;

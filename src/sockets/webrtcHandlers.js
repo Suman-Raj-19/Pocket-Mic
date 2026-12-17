@@ -64,6 +64,17 @@ function registerWebRtcHandlers(io, socket) {
       isTalking: room.activeSpeaker.isTalking,
     });
   });
+
+  // Host Talkback (2-way walkie-talkie status broadcast)
+  socket.on('host-ptt-status', async ({ roomCode: rawCode, isTalking } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode || socket.data?.roomCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || room.hostSocketId !== socket.id) return;
+
+    io.to(roomCode).emit('host-ptt-status', {
+      isTalking: Boolean(isTalking),
+    });
+  });
 }
 
 module.exports = { registerWebRtcHandlers };

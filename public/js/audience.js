@@ -30,6 +30,8 @@
   const passcodeInput = document.getElementById('audience-passcode');
   const joinSubmitBtn = document.getElementById('join-submit-btn');
   const audienceTimerBadge = document.getElementById('audience-timer-badge');
+  const hostTalkingBanner = document.getElementById('host-talking-banner');
+  const hostTalkbackAudio = document.getElementById('host-talkback-audio');
 
   const displayUserNameEl = document.getElementById('display-user-name');
   const currentSpeakerBanner = document.getElementById('current-speaker-banner');
@@ -286,8 +288,16 @@
     }
     audioTrack = null;
 
+    if (hostTalkbackAudio) {
+      hostTalkbackAudio.srcObject = null;
+    }
+    if (hostTalkingBanner) {
+      hostTalkingBanner.classList.add('hidden');
+    }
+
     if (peerConnection) {
       peerConnection.onicecandidate = null;
+      peerConnection.ontrack = null;
       peerConnection.oniceconnectionstatechange = null;
       try {
         peerConnection.close();
@@ -369,8 +379,16 @@
   }
 
   async function startWebRtcPeerAndOffer() {
+    if (hostTalkbackAudio) {
+      hostTalkbackAudio.srcObject = null;
+    }
+    if (hostTalkingBanner) {
+      hostTalkingBanner.classList.add('hidden');
+    }
+
     if (peerConnection) {
       peerConnection.onicecandidate = null;
+      peerConnection.ontrack = null;
       peerConnection.oniceconnectionstatechange = null;
       try {
         peerConnection.close();
@@ -382,8 +400,22 @@
     remoteDescriptionSet = false;
     pendingIceCandidates = [];
 
-    peerConnection = new RTCPeerConnection({ iceServers });
-    peerConnection.addTrack(audioTrack, localStream);
+    peerConnection = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 4 });
+    if (typeof peerConnection.addTransceiver === 'function') {
+      peerConnection.addTransceiver(audioTrack, {
+        direction: 'sendrecv',
+        streams: [localStream],
+      });
+    } else {
+      peerConnection.addTrack(audioTrack, localStream);
+    }
+
+    peerConnection.ontrack = (event) => {
+      if (!hostTalkbackAudio) return;
+      const incomingStream = event.streams[0] || new MediaStream([event.track]);
+      hostTalkbackAudio.srcObject = incomingStream;
+      hostTalkbackAudio.play().catch(() => {});
+    };
 
     peerConnection.onicecandidate = (event) => {
       if (event.candidate) {
@@ -551,6 +583,12 @@
 
   socket.on('speaker-changed', ({ activeSpeaker }) => {
     updateSpeakerBanner(activeSpeaker);
+  });
+
+  socket.on('host-ptt-status', ({ isTalking: hostTalking }) => {
+    if (hostTalkingBanner) {
+      hostTalkingBanner.classList.toggle('hidden', !hostTalking);
+    }
   });
 
   socket.on('queue-position', ({ position, total }) => {

@@ -143,6 +143,11 @@
         </div>
       </div>
 
+      <div id="host-talking-banner" class="speaker-now-banner hidden" style="border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.08);">
+        <span><strong>Host</strong> is speaking to you</span>
+        <span class="badge badge-live"><span class="pulse-dot"></span> Talkback</span>
+      </div>
+
       <div id="mic-error-card" class="error-card hidden">
         <strong>Microphone Access Unavailable</strong>
         <div id="mic-error-message" style="margin-bottom: 8px;"></div>
@@ -213,6 +218,7 @@
     </section>
   </main>
 
+  <audio id="host-talkback-audio" autoplay playsinline class="hidden"></audio>
   <div id="toast-container"></div>
 
   <script src="/socket.io/socket.io.js"></script>

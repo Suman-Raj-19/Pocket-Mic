@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Backstage Monitor — PocketMic</title>
+  <title>Team Walkie-Talkie — PocketMic</title>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
@@ -18,7 +18,7 @@
           </svg>
         </div>
         <span style="font-size: 0.98rem;">PocketMic</span>
-        <span class="badge badge-cyan">Backstage</span>
+        <span class="badge badge-cyan">Walkie-Talkie</span>
       </a>
       <span id="listen-room-pill" class="badge badge-idle">Not Connected</span>
     </header>
@@ -26,15 +26,15 @@
     <!-- Join Screen -->
     <section id="listen-join-screen" class="card audience-card">
       <div>
-        <h1 style="margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -0.02em;">Backstage &amp; Moderator Monitor</h1>
+        <h1 style="margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -0.02em;">Team Walkie-Talkie &amp; Monitor</h1>
         <p style="margin: 0; color: var(--text-secondary); font-size: 0.88rem;">
-          Listen to live audience questions and track the help queue in real time (up to 10 team monitors per room).
+          Talk and listen across any Wi-Fi, 4G, or 5G network (up to 10 team members per channel).
         </p>
       </div>
 
       <form id="listen-join-form" class="form-stack">
         <div>
-          <label class="field-label" for="listen-name">Your Name / Role</label>
+          <label class="field-label" for="listen-name">Your Name / Callsign</label>
           <input
             id="listen-name"
             class="text-input"
@@ -58,7 +58,7 @@
             />
           </div>
           <div>
-            <label class="field-label" for="listen-key">Backstage Key</label>
+            <label class="field-label" for="listen-key">Channel Key</label>
             <input
               id="listen-key"
               class="text-input code-input"
@@ -72,37 +72,62 @@
         </div>
 
         <button id="listen-join-btn" type="submit" class="btn btn-primary btn-lg" style="width: 100%;">
-          Connect &amp; Listen
+          Join Channel
         </button>
       </form>
     </section>
 
-    <!-- Live Monitor Screen -->
+    <!-- Live Walkie-Talkie Screen -->
     <section id="listen-live-screen" class="hidden" style="display: flex; flex-direction: column; gap: 14px;">
       <div id="listen-unlock-banner" class="audio-unlock-banner hidden">
         <div>
-          <strong style="color: #fbbf24;">Tap to Enable Monitor Audio</strong>
-          <p>Your browser requires a tap before playing backstage audio.</p>
+          <strong style="color: #fbbf24;">Tap to Enable Channel Audio</strong>
+          <p>Your browser requires a tap before playing incoming audio.</p>
         </div>
         <button id="listen-unlock-btn" class="btn btn-primary btn-sm" type="button">Enable Audio</button>
+      </div>
+
+      <div id="listen-host-banner" class="speaker-now-banner hidden" style="border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.08);">
+        <span><strong>Host</strong> is broadcasting</span>
+        <span class="badge badge-live"><span class="pulse-dot"></span> Host Live</span>
       </div>
 
       <section class="card audience-card">
         <div class="section-header" style="margin-bottom: 0;">
           <div>
-            <div id="listen-event-title" style="font-size: 0.78rem; color: var(--text-muted);">Live Stage</div>
-            <strong id="listen-speaker-name" style="font-size: 1.25rem;">Waiting for Speaker</strong>
+            <div id="listen-event-title" style="font-size: 0.76rem; color: var(--text-muted);">Channel Ready</div>
+            <strong id="listen-speaker-name" style="font-size: 1.2rem;">Channel Idle</strong>
           </div>
           <span id="listen-ptt-badge" class="badge badge-idle">Standby</span>
         </div>
 
-        <p id="listen-speaker-topic" style="margin: 0; color: var(--text-secondary); font-size: 0.9rem;">
-          When the host approves an attendee, their voice will stream directly here.
+        <p id="listen-speaker-topic" style="margin: 0; color: var(--text-secondary); font-size: 0.86rem;">
+          Press and hold the Walkie-Talkie button below to speak to the Host and team.
         </p>
+
+        <!-- Walkie-Talkie Push-to-Talk Pad -->
+        <div class="ptt-stage" style="padding: 8px 0 4px;">
+          <button id="wt-enable-mic-btn" type="button" class="btn btn-ghost btn-sm">
+            Enable Mic for Walkie-Talkie
+          </button>
+
+          <div id="wt-ptt-ring" class="ptt-ring">
+            <button id="wt-ptt-btn" class="ptt-button" type="button">
+              <span class="ptt-mic-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+              </span>
+              <span id="wt-ptt-label" class="ptt-label">HOLD TO TALK</span>
+            </button>
+          </div>
+        </div>
 
         <div class="volume-control">
           <div class="volume-header">
-            <label for="listen-volume">Monitor Volume</label>
+            <label for="listen-volume">Speaker Volume</label>
             <span id="listen-volume-pct" class="mono" style="font-weight: 700;">100%</span>
           </div>
           <input id="listen-volume" type="range" min="0" max="200" value="100" />
@@ -118,8 +143,16 @@
           </div>
         </div>
 
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.82rem; color: var(--text-secondary);">
+          <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input id="roger-beep-toggle" type="checkbox" checked />
+            Roger Beep on release
+          </label>
+          <span class="mono" style="font-size: 0.74rem; color: var(--text-muted);">Half-Duplex PTT</span>
+        </div>
+
         <div style="display: flex; gap: 10px;">
-          <button id="listen-mute-btn" class="btn btn-ghost" type="button" style="flex: 1;">Mute Monitor</button>
+          <button id="listen-mute-btn" class="btn btn-ghost" type="button" style="flex: 1;">Mute Speaker</button>
           <a href="/" class="btn btn-danger" style="flex: 1;">Leave</a>
         </div>
       </section>
@@ -129,7 +162,7 @@
           <h2 class="section-title">Live Help / Question Queue</h2>
           <span id="listen-queue-badge" class="badge badge-idle">0 Waiting</span>
         </div>
-        <div id="listen-queue-list" class="queue-list" style="max-height: 280px;">
+        <div id="listen-queue-list" class="queue-list" style="max-height: 260px;">
           <div class="queue-empty">No raised hands right now.</div>
         </div>
       </section>
@@ -137,9 +170,9 @@
 
     <!-- Ended Screen -->
     <section id="listen-ended-screen" class="card audience-card hidden" style="text-align: center;">
-      <h2 style="margin: 0;">Monitor Disconnected</h2>
+      <h2 style="margin: 0;">Channel Closed</h2>
       <p id="listen-ended-reason" style="margin: 0; color: var(--text-secondary); font-size: 0.9rem;">
-        The session ended.
+        The host closed this channel.
       </p>
       <a href="/" class="btn btn-primary btn-lg">Back to Home</a>
     </section>

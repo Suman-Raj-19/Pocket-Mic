@@ -3,6 +3,8 @@ const {
   normalizeRoomCode,
   sanitizeText,
   emitBackstageListeners,
+  broadcastActiveSpeaker,
+  clearActiveSpeaker,
 } = require('./roomHelpers');
 
 function registerBackstageHandlers(io, socket) {
@@ -51,6 +53,7 @@ function registerBackstageHandlers(io, socket) {
     });
     await roomStore.saveRoom(room);
 
+    const listeners = Array.from((room.backstageListeners || new Map()).values());
     socket.emit('joined-backstage', {
       roomCode,
       eventTitle: room.title,
@@ -60,10 +63,11 @@ function registerBackstageHandlers(io, socket) {
             name: room.activeSpeaker.name,
             topic: room.activeSpeaker.topic,
             isTalking: room.activeSpeaker.isTalking,
+            isBackstage: Boolean(room.activeSpeaker.isBackstage),
           }
         : null,
       queue: room.queue || [],
-      count: room.backstageListeners.size,
+      count: listeners.length,
       max,
     });
 
@@ -116,6 +120,43 @@ function registerBackstageHandlers(io, socket) {
         candidate,
       });
     }
+  });
+
+  // Walkie-Talkie half-duplex Push-to-Talk floor claim for backstage team members
+  socket.on('backstage-claim-floor', async ({ roomCode: rawCode } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode || socket.data?.roomCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || !room.backstageListeners?.has(socket.id)) return;
+
+    if (room.activeSpeaker && room.activeSpeaker.socketId !== socket.id) {
+      socket.emit('backstage-floor-busy', {
+        speakerName: room.activeSpeaker.name,
+      });
+      return;
+    }
+
+    const listener = room.backstageListeners.get(socket.id);
+    room.activeSpeaker = {
+      socketId: socket.id,
+      clientId: socket.id,
+      name: listener?.name || socket.data?.name || 'Team Member',
+      topic: 'Walkie-Talkie',
+      isTalking: true,
+      isBackstage: true,
+      approvedAt: Date.now(),
+    };
+    await roomStore.saveRoom(room);
+
+    socket.emit('backstage-floor-granted', { roomCode });
+    broadcastActiveSpeaker(io, room);
+  });
+
+  socket.on('backstage-release-floor', async ({ roomCode: rawCode } = {}) => {
+    const roomCode = normalizeRoomCode(rawCode || socket.data?.roomCode);
+    const room = await roomStore.getRoom(roomCode);
+    if (!room || !room.activeSpeaker || room.activeSpeaker.socketId !== socket.id) return;
+
+    await clearActiveSpeaker(io, room, 'Walkie-Talkie channel free.', 'completed');
   });
 }
 
