@@ -3,147 +3,176 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PocketMic — Wireless Auditorium Microphone SaaS</title>
+  <title>PocketMic — Wireless Auditorium Microphone Platform</title>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
   <main class="landing-shell">
     <nav class="saas-nav">
       <a href="/" class="brand-mark">
-        <div class="brand-icon">P</div>
-        <span style="font-size: 1.15rem;">PocketMic</span>
-        <span class="badge badge-cyan">SaaS</span>
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        </div>
+        <span style="font-size: 1.05rem;">PocketMic</span>
       </a>
 
       <div class="saas-nav-links">
-        <a href="#features" class="saas-nav-link">Features</a>
+        <a href="#features" class="saas-nav-link">Audio Engine</a>
         <a href="#pricing" class="saas-nav-link">Plans</a>
-        <a id="nav-auth-link" href="/login.html" class="btn btn-ghost btn-sm">Organizer Login</a>
-        <a href="/dashboard.html" class="btn btn-primary btn-sm">Open Dashboard →</a>
+        <a id="nav-auth-link" href="/login.html" class="saas-nav-link">Sign in</a>
+        <a href="/dashboard.html" class="btn btn-primary btn-sm">Open Console</a>
       </div>
     </nav>
 
-    <header class="landing-hero">
-      <div style="margin-bottom: 14px;">
-        <span class="badge badge-live">WebRTC + Anti-Screech DSP + Cloud Rooms</span>
-      </div>
-      <h1>Every Phone in the Room,<br />One Stage Microphone.</h1>
-      <p>
-        Turn any auditorium, college fest, town hall, or conference into an interactive stage.
-        Organizers manage persistent rooms, PIN protection, speaker timers, and analytics while
-        audience members speak from their phone browser with zero app installs.
-      </p>
-    </header>
+    <section class="hero-split">
+      <div class="hero-copy">
+        <span class="hero-eyebrow">
+          <span class="pulse-dot" style="color: var(--accent-emerald);"></span>
+          Zero-install WebRTC stage audio
+        </span>
+        <h1>Turn every audience phone into a moderated stage mic.</h1>
+        <p>
+          Skip passing handheld mics down crowded aisles. Attendees scan a QR code, join a moderated queue,
+          and speak directly through your hall speakers with real-time voice clarity DSP and echo gating.
+        </p>
 
-    <section class="landing-grid">
-      <article class="card role-card">
-        <div>
-          <span class="badge badge-cyan" style="margin-bottom: 12px;">Event Organizers</span>
-          <h2>Organizer SaaS Console</h2>
-          <p>
-            Create persistent event rooms, configure room PINs and speaker time limits,
-            launch the Stage Broadcast Console with Anti-Screech DSP, and review post-event Q&amp;A analytics.
-          </p>
-        </div>
-        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-          <a href="/dashboard.html" class="btn btn-primary btn-lg">Go to Dashboard →</a>
-          <a href="/host.html" class="btn btn-ghost btn-lg">Quick Stage Room</a>
-        </div>
-      </article>
-
-      <article class="card role-card">
-        <div>
-          <span class="badge badge-live" style="margin-bottom: 12px;">Audience / Mobile</span>
-          <h2>Join Room with Code</h2>
-          <p>
-            Already have a Room Code from the auditorium screen?
-            Enter it below to join the moderated hand-raise queue from your phone.
-          </p>
+        <div class="hero-actions">
+          <a href="/dashboard.html" class="btn btn-primary btn-lg">Create Event Room</a>
+          <a href="/host.html" class="btn btn-ghost btn-lg">Quick Stage Session</a>
         </div>
 
-        <form id="join-code-form" style="display: flex; flex-direction: column; gap: 12px;">
-          <div>
-            <label class="field-label" for="landing-room-code">Room Code</label>
-            <input
-              id="landing-room-code"
-              class="text-input code-input"
-              type="text"
-              maxlength="8"
-              placeholder="MIC482"
-              autocomplete="off"
-              required
-            />
-          </div>
-          <button type="submit" class="btn btn-ghost btn-lg">Join as Audience →</button>
+        <form id="join-code-form" class="quick-join-inline">
+          <input
+            id="landing-room-code"
+            class="text-input code-input"
+            type="text"
+            maxlength="8"
+            placeholder="ENTER ROOM CODE"
+            autocomplete="off"
+            aria-label="Room Code"
+            required
+          />
+          <button type="submit" class="btn btn-ghost btn-sm">Join Audience</button>
         </form>
-      </article>
+      </div>
+
+      <div class="console-preview-card" aria-label="Stage Console Preview">
+        <div class="preview-topbar">
+          <span class="mono">STAGE CONSOLE · KEYNOTE-01</span>
+          <span class="badge badge-live"><span class="pulse-dot"></span> On Air</span>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+          <div>
+            <div style="font-size: 0.76rem; color: var(--text-muted);">Active Speaker</div>
+            <div style="font-weight: 700; font-size: 1.1rem;">Ananya Sharma</div>
+            <div style="font-size: 0.82rem; color: var(--text-secondary);">Question on distributed scaling</div>
+          </div>
+          <span class="badge badge-cyan mono">00:48</span>
+        </div>
+
+        <div class="preview-bars" aria-hidden="true">
+          <span style="height: 30%;"></span>
+          <span style="height: 55%;"></span>
+          <span style="height: 80%;"></span>
+          <span style="height: 95%;"></span>
+          <span style="height: 70%;"></span>
+          <span style="height: 85%;"></span>
+          <span style="height: 60%;"></span>
+          <span style="height: 45%;"></span>
+          <span style="height: 75%;"></span>
+          <span style="height: 90%;"></span>
+          <span style="height: 50%;"></span>
+          <span style="height: 35%;"></span>
+          <span style="height: 65%;"></span>
+          <span style="height: 40%;"></span>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <div style="font-size: 0.74rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em;">
+            Up Next in Queue
+          </div>
+          <div class="preview-queue-row">
+            <span><strong>1.</strong> Rohan Verma — Pricing &amp; Campus Plan</span>
+            <span class="badge badge-idle">Waiting</span>
+          </div>
+          <div class="preview-queue-row">
+            <span><strong>2.</strong> Meera Nair — Live Demo Feedback</span>
+            <span class="badge badge-idle">Waiting</span>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="features" class="feature-strip">
       <div class="feature-pill">
-        <strong>TURN-Ready WebRTC Audio</strong>
-        <span>Works across campus Wi-Fi, 4G/5G NATs, and strict firewalls with dynamic STUN/TURN.</span>
+        <strong>Broadcast Voice DSP</strong>
+        <span>24 dB/oct rumble cut, 2.3 kHz vocal presence boost, brickwall limiter, and adaptive room noise gate keep speech crisp over crowd noise.</span>
       </div>
       <div class="feature-pill">
-        <strong>Anti-Screech Web Audio DSP</strong>
-        <span>180 Hz HPF + 3.6 kHz LPF + Dynamics Compressor + Smart Echo Gate prevents PA feedback.</span>
+        <strong>Strict Single-Mic Control</strong>
+        <span>Only one attendee transmits at a time. Approve, prioritize, auto-time, or cut any microphone from the stage desk in one click.</span>
       </div>
       <div class="feature-pill">
         <strong>Persistent Rooms &amp; Analytics</strong>
-        <span>Track peak audience, total joins, Q&amp;A logs, and protect rooms with PINs &amp; user bans.</span>
+        <span>Save recurring auditorium rooms with optional PIN locks, track peak attendance, and review post-event speaker logs.</span>
       </div>
     </section>
 
     <section id="pricing" class="pricing-section">
       <div class="pricing-header">
-        <h2>Built to Scale From Classrooms to Conferences</h2>
-        <p>Start free for small sessions, upgrade when you need massive crowd capacity and analytics.</p>
+        <h2>Simple plans for classrooms to conferences</h2>
+        <p>Start free for live sessions and scale capacity as your events grow.</p>
       </div>
 
       <div class="pricing-grid">
         <article class="card pricing-card">
           <div>
-            <span class="badge badge-idle" style="margin-bottom: 10px;">Free</span>
-            <h3 style="margin: 0 0 8px;">Starter Stage</h3>
+            <span class="badge badge-idle" style="margin-bottom: 12px;">Starter</span>
+            <h3 style="margin: 0 0 6px; font-size: 1.15rem;">Free</h3>
             <div class="pricing-price">\$0 <span>/ month</span></div>
             <ul class="pricing-list" style="margin-top: 14px;">
-              <li>Up to 200 concurrent audience</li>
-              <li>Up to 5 persistent event rooms</li>
-              <li>Anti-Screech Web Audio DSP</li>
-              <li>QR join + Push-to-Talk</li>
+              <li>Up to 200 concurrent attendees</li>
+              <li>5 persistent event rooms</li>
+              <li>Studio Voice Clarity DSP &amp; Noise Gate</li>
+              <li>QR join &amp; Push-to-Talk mobile app</li>
             </ul>
           </div>
-          <a href="/login.html" class="btn btn-ghost">Get Started Free</a>
+          <a href="/login.html" class="btn btn-ghost">Get Started</a>
         </article>
 
         <article class="card pricing-card featured">
           <div>
-            <span class="badge badge-cyan" style="margin-bottom: 10px;">Pro</span>
-            <h3 style="margin: 0 0 8px;">Auditorium Pro</h3>
+            <span class="badge badge-live" style="margin-bottom: 12px;">Recommended</span>
+            <h3 style="margin: 0 0 6px; font-size: 1.15rem;">Auditorium Pro</h3>
             <div class="pricing-price">\$19 <span>/ month</span></div>
             <ul class="pricing-list" style="margin-top: 14px;">
-              <li>Up to 2,000 concurrent audience</li>
-              <li>Up to 50 persistent event rooms</li>
-              <li>Global TURN relay for strict Wi-Fi</li>
+              <li>Up to 2,000 concurrent attendees</li>
+              <li>50 persistent event rooms</li>
+              <li>TURN relay support for campus Wi-Fi</li>
               <li>Room PINs, Speaker Timers &amp; Analytics</li>
             </ul>
           </div>
-          <a href="/login.html" class="btn btn-primary">Launch Pro Workspace</a>
+          <a href="/login.html" class="btn btn-primary">Start Pro Workspace</a>
         </article>
 
         <article class="card pricing-card">
           <div>
-            <span class="badge badge-live" style="margin-bottom: 10px;">Enterprise</span>
-            <h3 style="margin: 0 0 8px;">Campus &amp; Summit</h3>
+            <span class="badge badge-idle" style="margin-bottom: 12px;">Enterprise</span>
+            <h3 style="margin: 0 0 6px; font-size: 1.15rem;">Campus &amp; Summit</h3>
             <div class="pricing-price">Custom <span>/ org</span></div>
             <ul class="pricing-list" style="margin-top: 14px;">
-              <li>10,000+ concurrent audience</li>
+              <li>10,000+ concurrent attendees</li>
               <li>Redis cluster + multi-region TURN</li>
-              <li>Custom branding &amp; SLA support</li>
-              <li>Dedicated onboarding</li>
+              <li>Custom domain &amp; team moderation</li>
+              <li>Dedicated event support</li>
             </ul>
           </div>
-          <a href="/login.html" class="btn btn-ghost">Contact / Sign In</a>
+          <a href="/login.html" class="btn btn-ghost">Contact Sales</a>
         </article>
       </div>
     </section>
@@ -158,7 +187,7 @@
       if (errDesc) {
         const toast = document.createElement('div');
         toast.className = 'toast toast-warn';
-        toast.textContent = `${errDesc} — Try signing in directly if your account was already confirmed.`;
+        toast.textContent = `${errDesc} — Sign in directly if your account was already confirmed.`;
         document.getElementById('toast-container').appendChild(toast);
         setTimeout(() => toast.remove(), 6000);
         window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
@@ -175,7 +204,7 @@
     window.PocketMicAuth.getAccessToken().then((token) => {
       if (token) {
         const link = document.getElementById('nav-auth-link');
-        link.textContent = 'Signed In';
+        link.textContent = 'Dashboard';
         link.href = '/dashboard.html';
       }
     }).catch(() => {});

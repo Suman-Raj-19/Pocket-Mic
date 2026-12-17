@@ -123,7 +123,7 @@
       const launchLink = document.createElement('a');
       launchLink.href = `/host.html?eventId=${encodeURIComponent(ev.id)}`;
       launchLink.className = 'btn btn-primary btn-sm';
-      launchLink.textContent = ev.status === 'live' ? 'Open Live Console →' : 'Launch Stage Console →';
+      launchLink.textContent = ev.status === 'live' ? 'Open Live Console' : 'Launch Stage Console';
 
       const copyLinkBtn = document.createElement('button');
       copyLinkBtn.type = 'button';

@@ -37,6 +37,8 @@
   const gainNodeReadoutEl = document.getElementById('gain-node-readout');
   const muteToggleBtn = document.getElementById('mute-toggle-btn');
   const dspToggleBtn = document.getElementById('dsp-toggle-btn');
+  const dspPresetSelect = document.getElementById('dsp-preset-select');
+  const calibrateNoiseBtn = document.getElementById('calibrate-noise-btn');
   const dspStatusLabel = document.getElementById('dsp-status-label');
   const nodeHpfEl = document.getElementById('node-hpf');
   const nodeLpfEl = document.getElementById('node-lpf');
@@ -77,20 +79,60 @@
   // Web Audio DSP State
   let audioContext = null;
   let highPassFilter = null;
+  let highPassFilter2 = null;
+  let presenceFilter = null;
   let lowPassFilter = null;
+  let preampGainNode = null;
   let compressor = null;
   let inputAnalyser = null;
   let gateGainNode = null;
   let gainNode = null;
+  let outputLimiter = null;
   let analyser = null;
   let sourceNode = null;
-  let masterGainValue = 1.0;
-  let gateThreshold = 0.02;
+  let masterGainValue = 1.8;
+  let preampGainValue = 2.0;
+  let gateThreshold = 0.025;
+  let gateHoldMs = 95;
   let lastVoiceAboveGateAt = 0;
   let isGateOpen = true;
   let gateTimeBuffer = null;
   let isMuted = false;
   let dspEnabled = true;
+  let currentPreset = 'auditorium';
+
+  const DSP_PRESETS = {
+    auditorium: {
+      label: 'Auditorium Clear',
+      hpf: 180,
+      presenceGain: 6.0,
+      presenceFreq: 2300,
+      lpf: 5800,
+      preamp: 2.0,
+      gate: 0.025,
+      holdMs: 95,
+    },
+    noisy: {
+      label: 'Noisy Crowd Cut',
+      hpf: 240,
+      presenceGain: 7.5,
+      presenceFreq: 2500,
+      lpf: 4800,
+      preamp: 2.4,
+      gate: 0.045,
+      holdMs: 75,
+    },
+    'echo-guard': {
+      label: 'Same-Room Echo Guard',
+      hpf: 220,
+      presenceGain: 5.0,
+      presenceFreq: 2200,
+      lpf: 4500,
+      preamp: 1.8,
+      gate: 0.038,
+      holdMs: 65,
+    },
+  };
 
   // WebRTC Peer State
   let peerConnection = null;
@@ -136,53 +178,119 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       audioContext = new AudioCtx();
 
-      // 180 Hz high-pass filter cuts low room boom and table rumble
+      // Cascaded 24 dB/oct high-pass cuts AC hum, room boom, and table rumble
       highPassFilter = audioContext.createBiquadFilter();
       highPassFilter.type = 'highpass';
       highPassFilter.frequency.value = 180;
       highPassFilter.Q.value = 0.707;
 
-      // 3600 Hz low-pass filter focuses on human speech and kills high-pitched feedback screech
+      highPassFilter2 = audioContext.createBiquadFilter();
+      highPassFilter2.type = 'highpass';
+      highPassFilter2.frequency.value = 180;
+      highPassFilter2.Q.value = 0.707;
+
+      // Vocal presence boost (+6 dB @ 2.3 kHz) cuts speech clearly through background noise
+      presenceFilter = audioContext.createBiquadFilter();
+      presenceFilter.type = 'peaking';
+      presenceFilter.frequency.value = 2300;
+      presenceFilter.Q.value = 0.85;
+      presenceFilter.gain.value = 6.0;
+
+      // 5.8 kHz low-pass preserves vocal crispness while cutting high feedback screech
       lowPassFilter = audioContext.createBiquadFilter();
       lowPassFilter.type = 'lowpass';
-      lowPassFilter.frequency.value = 3600;
+      lowPassFilter.frequency.value = 5800;
       lowPassFilter.Q.value = 0.707;
 
-      // Dynamics compressor suppresses sudden PA screech & clipping spikes
+      // Clean voice preamp boosts quiet phone mics before leveling
+      preampGainNode = audioContext.createGain();
+      preampGainNode.gain.value = preampGainValue;
+
+      // Broadcast voice compressor levels soft & loud speech smoothly
       compressor = audioContext.createDynamicsCompressor();
-      compressor.threshold.value = -20;
-      compressor.knee.value = 18;
-      compressor.ratio.value = 12;
-      compressor.attack.value = 0.003;
-      compressor.release.value = 0.15;
+      compressor.threshold.value = -16;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 6;
+      compressor.attack.value = 0.004;
+      compressor.release.value = 0.14;
 
       // Pre-gate input analyser measures live RMS before the noise gate closes
       inputAnalyser = audioContext.createAnalyser();
       inputAnalyser.fftSize = 256;
       gateTimeBuffer = new Float32Array(inputAnalyser.fftSize);
 
-      // Smart noise gate gain node
+      // Smart noise gate / expander attenuates ambient chatter & echo tails by -34 dB
       gateGainNode = audioContext.createGain();
       gateGainNode.gain.value = 1.0;
 
-      // Master stage gain
+      // Master stage gain (0-300%)
       gainNode = audioContext.createGain();
       gainNode.gain.value = isMuted ? 0 : masterGainValue;
 
-      // Post-gain output analyser for 60 FPS visualizer
+      // Brickwall safety limiter prevents stage speaker clipping/screeching at high gain
+      outputLimiter = audioContext.createDynamicsCompressor();
+      outputLimiter.threshold.value = -2.0;
+      outputLimiter.knee.value = 0;
+      outputLimiter.ratio.value = 20;
+      outputLimiter.attack.value = 0.001;
+      outputLimiter.release.value = 0.08;
+
+      // Post-limiter analyser for 60 FPS visualizer
       analyser = audioContext.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.8;
 
-      // Wire fixed DSP chain:
-      // Source -> HPF (180Hz) -> LPF (3600Hz) -> Compressor -> InputAnalyser -> GateGain -> MasterGain -> Analyser -> Destination
-      highPassFilter.connect(lowPassFilter);
-      lowPassFilter.connect(compressor);
+      // Wire studio DSP chain:
+      // Source -> HPF1 -> HPF2 -> VoicePresence -> LPF -> Preamp -> Compressor -> InputAnalyser -> Gate -> MasterGain -> Limiter -> Analyser -> Destination
+      highPassFilter.connect(highPassFilter2);
+      highPassFilter2.connect(presenceFilter);
+      presenceFilter.connect(lowPassFilter);
+      lowPassFilter.connect(preampGainNode);
+      preampGainNode.connect(compressor);
       compressor.connect(inputAnalyser);
       inputAnalyser.connect(gateGainNode);
       gateGainNode.connect(gainNode);
-      gainNode.connect(analyser);
+      gainNode.connect(outputLimiter);
+      outputLimiter.connect(analyser);
       analyser.connect(audioContext.destination);
+    }
+  }
+
+  function applyDspPreset(presetKey, showNotice = true) {
+    if (presetKey === 'bypass') {
+      dspEnabled = false;
+      currentPreset = 'bypass';
+      routeSourceThroughDsp();
+      updateDspControlsUI();
+      if (showNotice) showToast('DSP bypassed (Raw WebRTC audio).', 'warn');
+      return;
+    }
+
+    const preset = DSP_PRESETS[presetKey] || DSP_PRESETS.auditorium;
+    currentPreset = presetKey;
+    dspEnabled = true;
+    preampGainValue = preset.preamp;
+    gateThreshold = preset.gate;
+    gateHoldMs = preset.holdMs;
+
+    if (gateThresholdSlider) {
+      gateThresholdSlider.value = String(gateThreshold);
+    }
+
+    if (audioContext && highPassFilter && highPassFilter2 && presenceFilter && lowPassFilter && preampGainNode) {
+      const t = audioContext.currentTime;
+      highPassFilter.frequency.setTargetAtTime(preset.hpf, t, 0.02);
+      highPassFilter2.frequency.setTargetAtTime(preset.hpf, t, 0.02);
+      presenceFilter.frequency.setTargetAtTime(preset.presenceFreq, t, 0.02);
+      presenceFilter.gain.setTargetAtTime(preset.presenceGain, t, 0.02);
+      lowPassFilter.frequency.setTargetAtTime(preset.lpf, t, 0.02);
+      preampGainNode.gain.setTargetAtTime(preset.preamp, t, 0.02);
+    }
+
+    routeSourceThroughDsp();
+    updateDspControlsUI();
+    if (showNotice) {
+      showToast(`Audio preset: ${preset.label}`, 'success');
     }
   }
 
@@ -260,10 +368,16 @@
     muteToggleBtn.textContent = isMuted ? 'Unmute Stage' : 'Mute Stage';
     muteToggleBtn.classList.toggle('muted', isMuted);
 
-    dspToggleBtn.textContent = dspEnabled ? 'Anti-Screech DSP: ON' : 'Anti-Screech DSP: BYPASS';
+    dspToggleBtn.textContent = dspEnabled ? 'Voice DSP: ON' : 'Voice DSP: BYPASS';
     dspToggleBtn.classList.toggle('active', dspEnabled);
 
-    dspStatusLabel.textContent = dspEnabled ? 'Anti-Screech Active' : 'DSP Bypassed';
+    if (dspPresetSelect) {
+      dspPresetSelect.value = dspEnabled ? currentPreset : 'bypass';
+    }
+
+    dspStatusLabel.textContent = dspEnabled
+      ? (DSP_PRESETS[currentPreset]?.label || 'Voice DSP Active')
+      : 'DSP Bypassed';
     dspStatusLabel.className = dspEnabled ? 'badge badge-live' : 'badge badge-standby';
 
     nodeHpfEl.classList.toggle('bypassed', !dspEnabled);
@@ -271,6 +385,44 @@
     nodeCompEl.classList.toggle('bypassed', !dspEnabled);
     nodeGateEl.classList.toggle('bypassed', !dspEnabled);
     gateThresholdValueEl.textContent = gateThreshold.toFixed(3);
+  }
+
+  function calibrateNoiseFloor() {
+    if (!inputAnalyser || !gateTimeBuffer || !activeSpeaker) {
+      showToast('Connect an active speaker first, keep room quiet for 1s, then calibrate.', 'warn');
+      return;
+    }
+
+    if (calibrateNoiseBtn) {
+      calibrateNoiseBtn.disabled = true;
+      calibrateNoiseBtn.textContent = 'Listening...';
+    }
+
+    const samples = [];
+    const sampleTimer = setInterval(() => {
+      inputAnalyser.getFloatTimeDomainData(gateTimeBuffer);
+      let sumSq = 0;
+      for (let i = 0; i < gateTimeBuffer.length; i += 1) {
+        const s = gateTimeBuffer[i];
+        sumSq += s * s;
+      }
+      samples.push(Math.sqrt(sumSq / gateTimeBuffer.length));
+    }, 60);
+
+    setTimeout(() => {
+      clearInterval(sampleTimer);
+      if (calibrateNoiseBtn) {
+        calibrateNoiseBtn.disabled = false;
+        calibrateNoiseBtn.textContent = 'Auto-Calibrate Room';
+      }
+      if (samples.length === 0) return;
+      const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
+      const nextThreshold = Math.min(0.11, Math.max(0.015, Number((avg * 1.45).toFixed(3))));
+      gateThreshold = nextThreshold;
+      if (gateThresholdSlider) gateThresholdSlider.value = String(nextThreshold);
+      updateDspControlsUI();
+      showToast(`Noise gate calibrated to ${nextThreshold.toFixed(3)} above room noise.`, 'success');
+    }, 850);
   }
 
   function updateNoiseGate() {
@@ -281,7 +433,7 @@
       if (!isGateOpen) {
         isGateOpen = true;
       }
-      gateGainNode.gain.setTargetAtTime(1, nowAudio, 0.0035);
+      gateGainNode.gain.setTargetAtTime(1, nowAudio, 0.004);
       gateStatePillEl.textContent = dspEnabled ? 'OPEN' : 'BYPASS';
       gateStatePillEl.style.color = dspEnabled ? '#34d399' : '#94a3b8';
       return;
@@ -301,16 +453,16 @@
       if (!isGateOpen) {
         isGateOpen = true;
       }
-      // 10ms smooth attack (~3 * 0.0035s time constant)
-      gateGainNode.gain.setTargetAtTime(1, nowAudio, 0.0035);
+      // Fast 8ms attack keeps initial consonants crisp
+      gateGainNode.gain.setTargetAtTime(1, nowAudio, 0.003);
       gateStatePillEl.textContent = 'OPEN';
       gateStatePillEl.style.color = '#34d399';
-    } else if (nowMs - lastVoiceAboveGateAt > 120) {
+    } else if (nowMs - lastVoiceAboveGateAt > gateHoldMs) {
       if (isGateOpen) {
         isGateOpen = false;
       }
-      // Smoothly ramp gate down to 0 after >120ms below threshold to suppress echo tails
-      gateGainNode.gain.setTargetAtTime(0, nowAudio, 0.025);
+      // Smoothly attenuate background chatter & echo tails by -34 dB (0.02)
+      gateGainNode.gain.setTargetAtTime(0.02, nowAudio, 0.018);
       gateStatePillEl.textContent = 'GATED';
       gateStatePillEl.style.color = '#f59e0b';
     }
@@ -346,8 +498,8 @@
 
     if (!analyser || !activeSpeaker) {
       // Baseline idle waveform
-      canvasCtx.strokeStyle = 'rgba(34, 211, 238, 0.28)';
-      canvasCtx.lineWidth = 2;
+      canvasCtx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      canvasCtx.lineWidth = 1.5;
       canvasCtx.beginPath();
       canvasCtx.moveTo(0, height / 2);
       canvasCtx.lineTo(width, height / 2);
@@ -371,15 +523,15 @@
       const y = height - barHeight;
 
       const grad = canvasCtx.createLinearGradient(0, y, 0, height);
-      grad.addColorStop(0, 'rgba(34, 211, 238, 0.85)');
-      grad.addColorStop(1, 'rgba(59, 130, 246, 0.18)');
+      grad.addColorStop(0, activeSpeaker.isTalking ? 'rgba(16, 185, 129, 0.85)' : 'rgba(244, 244, 245, 0.35)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0.04)');
       canvasCtx.fillStyle = grad;
       canvasCtx.fillRect(x, y, Math.max(2, barWidth - 4), barHeight);
     }
 
     // Time-domain Waveform Overlay
-    canvasCtx.lineWidth = 2.2;
-    canvasCtx.strokeStyle = activeSpeaker.isTalking ? '#34d399' : '#f59e0b';
+    canvasCtx.lineWidth = 2;
+    canvasCtx.strokeStyle = activeSpeaker.isTalking ? '#34d399' : '#a1a1aa';
     canvasCtx.beginPath();
     const sliceWidth = width / bufferLength;
     let x = 0;
@@ -952,16 +1104,22 @@
   });
 
   dspToggleBtn.addEventListener('click', () => {
-    dspEnabled = !dspEnabled;
-    routeSourceThroughDsp();
-    updateDspControlsUI();
-    showToast(
-      dspEnabled
-        ? 'Anti-Screech DSP enabled (180Hz HPF + 3.6kHz LPF + Compressor + Echo Gate).'
-        : 'Anti-Screech DSP bypassed (Raw audio).',
-      dspEnabled ? 'success' : 'warn'
-    );
+    if (dspEnabled) {
+      applyDspPreset('bypass', true);
+    } else {
+      applyDspPreset(currentPreset === 'bypass' ? 'auditorium' : currentPreset, true);
+    }
   });
+
+  if (dspPresetSelect) {
+    dspPresetSelect.addEventListener('change', (e) => {
+      applyDspPreset(e.target.value, true);
+    });
+  }
+
+  if (calibrateNoiseBtn) {
+    calibrateNoiseBtn.addEventListener('click', calibrateNoiseFloor);
+  }
 
   gateThresholdSlider.addEventListener('input', (e) => {
     gateThreshold = Number(e.target.value);

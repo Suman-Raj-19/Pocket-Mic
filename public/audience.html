@@ -3,15 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>PocketMic — Audience Microphone</title>
+  <title>Audience Mic — PocketMic</title>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
   <main class="audience-shell">
     <header class="audience-header">
       <a href="/" class="brand-mark">
-        <div class="brand-icon" style="width: 30px; height: 30px; font-size: 0.95rem;">P</div>
-        <span>PocketMic</span>
+        <div class="brand-icon" style="width: 28px; height: 28px;" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 15px; height: 15px;">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        </div>
+        <span style="font-size: 0.98rem;">PocketMic</span>
       </a>
       <span id="room-pill" class="badge badge-idle">Not Joined</span>
     </header>
@@ -19,13 +25,13 @@
     <!-- Screen 1: Join Screen -->
     <section id="screen-join" class="card audience-card">
       <div>
-        <h1 style="margin: 0 0 6px; font-size: 1.5rem;">Join the Stage Mic</h1>
-        <p style="margin: 0; color: var(--text-secondary); font-size: 0.92rem;">
-          Enter your name and the 6-character Room Code displayed on the auditorium screen.
+        <h1 style="margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -0.02em;">Join Stage Microphone</h1>
+        <p style="margin: 0; color: var(--text-secondary); font-size: 0.88rem;">
+          Enter your name and the Room Code shown on screen.
         </p>
       </div>
 
-      <form id="join-form" style="display: flex; flex-direction: column; gap: 14px;">
+      <form id="join-form" style="display: flex; flex-direction: column; gap: 13px;">
         <div>
           <label class="field-label" for="audience-name">Your Name</label>
           <input
@@ -50,7 +56,7 @@
             autocomplete="off"
             required
           />
-          <div id="public-event-preview" class="hidden" style="margin-top: 6px; font-size: 0.82rem; color: var(--accent-cyan);"></div>
+          <div id="public-event-preview" class="hidden" style="margin-top: 6px; font-size: 0.8rem; color: var(--accent-emerald);"></div>
         </div>
 
         <div id="passcode-wrap" class="hidden">
@@ -75,41 +81,45 @@
     <section id="screen-waiting" class="card audience-card hidden">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
         <div>
-          <div style="font-size: 0.78rem; color: var(--text-muted);">Signed in as</div>
-          <strong id="display-user-name" style="font-size: 1.1rem;">--</strong>
+          <div style="font-size: 0.74rem; color: var(--text-muted);">Signed in as</div>
+          <strong id="display-user-name" style="font-size: 1.05rem;">--</strong>
         </div>
-        <span class="badge badge-cyan">Connected</span>
+        <span class="badge badge-live">Connected</span>
       </div>
 
       <div id="current-speaker-banner" class="speaker-now-banner hidden">
-        <span>On stage now: <strong id="banner-speaker-name">--</strong></span>
-        <span class="badge badge-live">Live</span>
+        <span>Speaking now: <strong id="banner-speaker-name">--</strong></span>
+        <span class="badge badge-live"><span class="pulse-dot"></span> Live</span>
       </div>
 
-      <!-- Idle State: Raise Hand Form -->
-      <div id="raise-hand-panel" style="display: flex; flex-direction: column; gap: 14px;">
+      <div id="raise-hand-panel" style="display: flex; flex-direction: column; gap: 13px;">
         <div>
-          <label class="field-label" for="question-topic">Question Topic (1 line, optional)</label>
+          <label class="field-label" for="question-topic">Question or Topic (optional)</label>
           <input
             id="question-topic"
             class="text-input"
             type="text"
             maxlength="100"
-            placeholder="e.g., Question on WebRTC latency"
+            placeholder="Briefly describe your question"
           />
         </div>
 
-        <button id="raise-hand-btn" type="button" class="btn btn-primary btn-lg" style="width: 100%; min-height: 60px; font-size: 1.15rem;">
-          ✋ Raise Hand to Speak
+        <button id="raise-hand-btn" type="button" class="btn btn-primary btn-lg" style="width: 100%; min-height: 54px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px;">
+            <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2" />
+            <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" />
+            <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" />
+            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+          </svg>
+          Raise Hand to Speak
         </button>
       </div>
 
-      <!-- Queued State -->
-      <div id="queued-panel" class="hidden" style="display: flex; flex-direction: column; gap: 14px;">
+      <div id="queued-panel" class="hidden" style="display: flex; flex-direction: column; gap: 13px;">
         <div class="queue-status-box">
-          <div style="font-size: 0.85rem; color: #fde68a; margin-bottom: 4px;">Hand Raised — In Queue</div>
+          <div style="font-size: 0.8rem; color: #fde68a; margin-bottom: 4px;">In Speaker Queue</div>
           <div id="queue-position-text" class="queue-position-num">#1</div>
-          <div id="queue-total-text" style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 4px;">
+          <div id="queue-total-text" style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 4px;">
             Waiting for host approval
           </div>
         </div>
@@ -124,8 +134,8 @@
     <section id="screen-live" class="card audience-card hidden">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
         <div>
-          <div style="font-size: 0.78rem; color: var(--text-muted);">Microphone Approved</div>
-          <strong style="font-size: 1.1rem; color: #34d399;">You Have the Floor</strong>
+          <div style="font-size: 0.74rem; color: var(--text-muted);">Microphone Approved</div>
+          <strong style="font-size: 1.05rem; color: #34d399;">You Have the Floor</strong>
         </div>
         <div style="display: flex; align-items: center; gap: 8px;">
           <span id="audience-timer-badge" class="badge badge-cyan hidden mono">00:00</span>
@@ -133,29 +143,26 @@
         </div>
       </div>
 
-      <!-- Friendly HTTPS / getUserMedia Error Card with Debug Info -->
       <div id="mic-error-card" class="error-card hidden">
         <strong>Microphone Access Unavailable</strong>
         <div id="mic-error-message" style="margin-bottom: 8px;"></div>
         <div
           id="mic-debug-info"
           class="mono"
-          style="font-size: 0.76rem; padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.28); word-break: break-word;"
+          style="font-size: 0.74rem; padding: 8px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.32); word-break: break-word;"
         ></div>
       </div>
 
-      <!-- Direct User-Gesture Mic Activation Panel (Required by Mobile Safari / Chrome) -->
-      <div id="mic-activate-panel" style="display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 14px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.35); text-align: center;">
-        <div style="font-size: 0.92rem; color: var(--text-secondary);">
-          The host approved your turn. Tap below to grant microphone access and connect to the stage.
+      <div id="mic-activate-panel" style="display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 10px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); text-align: center;">
+        <div style="font-size: 0.88rem; color: var(--text-secondary);">
+          Your turn is live. Tap below to enable your microphone and speak clearly close to your phone.
         </div>
-        <button id="activate-mic-btn" type="button" class="btn btn-success btn-lg" style="width: 100%; min-height: 60px; font-size: 1.08rem;">
-          🎙️ Tap to Activate Microphone
+        <button id="activate-mic-btn" type="button" class="btn btn-success btn-lg" style="width: 100%; min-height: 54px;">
+          Activate Microphone
         </button>
       </div>
 
-      <div id="mic-controls-wrap" class="hidden" style="display: flex; flex-direction: column; gap: 16px;">
-        <!-- Two Mic Modes -->
+      <div id="mic-controls-wrap" class="hidden" style="display: flex; flex-direction: column; gap: 15px;">
         <div class="mode-tabs" role="tablist" aria-label="Microphone mode">
           <button id="mode-ptt-btn" class="mode-tab active" type="button">Push-to-Talk</button>
           <button id="mode-handsfree-btn" class="mode-tab" type="button">Hands-Free</button>
@@ -164,18 +171,24 @@
         <div class="ptt-stage">
           <div id="ptt-ring" class="ptt-ring">
             <button id="ptt-button" class="ptt-button" type="button">
-              <span class="ptt-mic-icon">🎙️</span>
+              <span class="ptt-mic-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+              </span>
               <span id="ptt-button-label" class="ptt-label">HOLD TO TALK</span>
             </button>
           </div>
 
-          <div id="mic-mode-hint" style="font-size: 0.85rem; color: var(--text-secondary); text-align: center;">
-            Hold the button while speaking. Release to mute immediately.
+          <div id="mic-mode-hint" style="font-size: 0.82rem; color: var(--text-secondary); text-align: center;">
+            Hold while speaking. Release to mute immediately.
           </div>
 
           <div style="width: 100%;">
-            <div style="display: flex; justify-content: space-between; font-size: 0.76rem; color: var(--text-muted); margin-bottom: 4px;">
-              <span>Local Mic Input Level</span>
+            <div style="display: flex; justify-content: space-between; font-size: 0.74rem; color: var(--text-muted); margin-bottom: 4px;">
+              <span>Input Level</span>
               <span id="mic-state-text" class="mono">MUTED</span>
             </div>
             <div class="mic-meter-bar">
@@ -193,7 +206,7 @@
     <!-- Screen 4: Session Ended -->
     <section id="screen-ended" class="card audience-card hidden" style="text-align: center;">
       <h2 style="margin: 0;">Session Ended</h2>
-      <p id="ended-reason" style="margin: 0; color: var(--text-secondary);">
+      <p id="ended-reason" style="margin: 0; color: var(--text-secondary); font-size: 0.9rem;">
         The host closed this PocketMic room.
       </p>
       <a href="/" class="btn btn-primary btn-lg">Back to Home</a>

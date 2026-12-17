@@ -323,8 +323,9 @@
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
-        // Disable AGC so mobile mics do not boost distant stage speaker audio during pauses
-        autoGainControl: false,
+        autoGainControl: true,
+        channelCount: 1,
+        sampleRate: 48000,
       },
     };
 
@@ -332,10 +333,38 @@
       return await navigator.mediaDevices.getUserMedia(preferredConstraints);
     } catch (err) {
       if (err && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) {
-        console.warn(`Preferred mic constraints failed (${err.name}), retrying with { audio: true }`);
-        return await navigator.mediaDevices.getUserMedia({ audio: true });
+        try {
+          return await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          });
+        } catch (_fallbackErr) {
+          return await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
       }
       throw err;
+    }
+  }
+
+  function optimizeOpusSdp(sdp) {
+    if (typeof sdp !== 'string') return sdp;
+    try {
+      const lines = sdp.split('\r\n');
+      const opusLine = lines.find((line) => line.startsWith('a=rtpmap:') && line.toLowerCase().includes('opus/48000'));
+      if (!opusLine) return sdp;
+      const payloadType = opusLine.split(':')[1].split(' ')[0];
+      return lines
+        .map((line) => {
+          if (!line.startsWith(`a=fmtp:${payloadType} `)) return line;
+          const base = line.replace(/;?(usedtx|maxaveragebitrate|cbr|stereo|sprop-stereo)=[^;]*/gi, '');
+          return `${base};usedtx=1;useinbandfec=1;maxaveragebitrate=48000;stereo=0;sprop-stereo=0`;
+        })
+        .join('\r\n');
+    } catch (_err) {
+      return sdp;
     }
   }
 
@@ -382,11 +411,15 @@
     };
 
     const offer = await peerConnection.createOffer();
-    await peerConnection.setLocalDescription(offer);
+    const tunedOffer = {
+      type: offer.type,
+      sdp: optimizeOpusSdp(offer.sdp),
+    };
+    await peerConnection.setLocalDescription(tunedOffer);
 
     socket.emit('webrtc-offer', {
       roomCode,
-      offer,
+      offer: peerConnection.localDescription || tunedOffer,
     });
   }
 

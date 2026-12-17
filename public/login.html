@@ -3,38 +3,41 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PocketMic — Organizer Sign In</title>
+  <title>Sign in — PocketMic</title>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
   <main class="auth-shell">
     <a href="/" class="brand-mark" style="justify-content: center;">
-      <div class="brand-icon">P</div>
-      <span style="font-size: 1.25rem;">PocketMic SaaS</span>
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+          <line x1="12" x2="12" y1="19" y2="22" />
+        </svg>
+      </div>
+      <span style="font-size: 1.15rem;">PocketMic</span>
     </a>
 
     <section class="card" style="display: flex; flex-direction: column; gap: 18px;">
       <div style="text-align: center;">
-        <h1 style="margin: 0 0 6px; font-size: 1.5rem;">Organizer Console</h1>
-        <p id="auth-subtitle" style="margin: 0; color: var(--text-secondary); font-size: 0.9rem;">
-          Sign in to create persistent event rooms and manage live stages.
+        <h1 style="margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -0.02em;">Organizer Workspace</h1>
+        <p style="margin: 0; color: var(--text-secondary); font-size: 0.88rem;">
+          Sign in to manage event rooms, speaker queues, and analytics.
         </p>
       </div>
 
-      <!-- Local Dev Mode Panel (shown automatically when Supabase env vars are not configured) -->
       <div id="local-dev-panel" class="hidden" style="display: flex; flex-direction: column; gap: 12px;">
         <div class="dev-banner" style="margin-bottom: 0;">
           <span>
-            <strong style="color: var(--accent-cyan);">Local Dev Mode Active:</strong>
-            Supabase credentials are not set in <code>.env</code>. You can test the full SaaS dashboard locally right now.
+            <strong>Local Dev Mode:</strong> Supabase credentials are not set in <code>.env</code>.
           </span>
         </div>
         <button id="local-dev-login-btn" class="btn btn-primary btn-lg" type="button" style="width: 100%;">
-          Continue as Local Organizer →
+          Continue as Local Organizer
         </button>
       </div>
 
-      <!-- Cloud Supabase Auth Panel -->
       <div id="supabase-auth-panel" class="hidden" style="display: flex; flex-direction: column; gap: 14px;">
         <div class="mode-tabs">
           <button id="tab-signin" class="mode-tab active" type="button">Sign In</button>
@@ -62,7 +65,7 @@
           </button>
         </form>
 
-        <button id="google-oauth-btn" class="btn btn-ghost btn-lg" type="button" style="width: 100%;">
+        <button id="google-oauth-btn" class="btn btn-ghost" type="button" style="width: 100%;">
           Continue with Google
         </button>
       </div>
@@ -70,8 +73,8 @@
       <div id="auth-message" class="error-card hidden"></div>
     </section>
 
-    <div style="text-align: center; font-size: 0.85rem; color: var(--text-muted);">
-      <a href="/" class="saas-nav-link">← Back to Home</a>
+    <div style="text-align: center; font-size: 0.84rem; color: var(--text-muted);">
+      <a href="/" class="saas-nav-link">Back to Home</a>
     </div>
   </main>
 
@@ -100,8 +103,8 @@
 
       function showMessage(msg, isError = true) {
         authMessage.classList.remove('hidden');
-        authMessage.style.background = isError ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)';
-        authMessage.style.borderColor = isError ? 'rgba(239, 68, 68, 0.45)' : 'rgba(16, 185, 129, 0.45)';
+        authMessage.style.background = isError ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)';
+        authMessage.style.borderColor = isError ? 'rgba(239, 68, 68, 0.35)' : 'rgba(16, 185, 129, 0.35)';
         authMessage.style.color = isError ? '#fecaca' : '#a7f3d0';
         authMessage.textContent = msg;
       }
